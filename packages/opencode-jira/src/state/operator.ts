@@ -17,7 +17,7 @@ export function operatorSummary(saved: StoredChange) {
   const partial = saved.plan.files.length > 0 && Object.keys(saved.receipts).length > 0 && saved.execution.state !== "applied" && saved.execution.steps.some((step) => ["pending", "failed"].includes(step.state));
   const error = uncertain || saved.execution.state === "unknown" && !partial
     ? { code: "WRITE_OUTCOME_UNKNOWN", retryable: false, message: "Resultado no completamente acreditado; no repita la mutación." }
-    : partial ? { code: "PARTIAL_UPLOAD", retryable: false, message: "Se conserva progreso parcial por archivo/fase; no repita el lote. Sólo puede continuar un remanente acreditado y autorizado." } : undefined;
+    : partial ? { code: "PARTIAL_UPLOAD", retryable: false, message: "Se conserva progreso parcial por archivo/paso; no repita el lote. Sólo puede continuar un remanente acreditado y autorizado." } : undefined;
   return { proposalId: saved.plan.id, account: saved.plan.account, issueKey: saved.plan.issueKey, payloadHash: saved.payloadHash, state: saved.execution.state,
     ...(error ? { error } : {}),
     steps: saved.execution.steps.map((step) => ({ ...step, receipt: saved.receipts[step.id], ...(step.rejectionStatus ? { error: { code: step.rejectionStatus === 413 && saved.plan.files.length ? "ATTACHMENT_TOO_LARGE" : httpError(step.rejectionStatus).code, retryable: false } } : {}) })),

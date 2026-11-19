@@ -214,7 +214,7 @@ export class JiraChangeAdapter {
     if (purpose === "apply" && progress) {
       const previous = [...plan.steps].reverse().map((step) => progress.receipts[step.id]).find((receipt) => receipt?.verifiedAt && receipt.continuationUpdated);
       if (previous) {
-        if (Date.parse(previous.continuationUpdated!) !== Date.parse(updated)) throw new IssueKeeperError("CONFLICT", "Cambio externo entre fases; se conserva el progreso sin reenviar.");
+        if (Date.parse(previous.continuationUpdated!) !== Date.parse(updated)) throw new IssueKeeperError("CONFLICT", "Cambio externo entre pasos; se conserva el progreso sin reenviar.");
         updated = plan.expectedUpdated;
       }
     }
