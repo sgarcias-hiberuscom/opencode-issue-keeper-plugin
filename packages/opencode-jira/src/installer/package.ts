@@ -12,7 +12,7 @@ import { hash, privateDirectory, readOptional, safeAncestors } from "./files.js"
 const exec = promisify(execFile);
 export const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
 export const packageName = "@issuekeeper/opencode-jira";
-const required = ["dist/index.js", "dist/cli.js", "dist/uploads.js", "dist/core/proposals.js", "dist/core/review.js", "dist/core/markdown.js", "dist/core/comment.js", "dist/core/adf-document.js", "dist/core/metadata.js", "dist/core/change-policy.js", "dist/state/store.js", "dist/state/coordinator.js", "dist/state/files.js", "dist/state/paths.js", "dist/state/errors.js", "dist/state/application.js", "dist/state/runtime.js", "dist/state/staging.js", "dist/state/multipart.js", "dist/state/review.js", "dist/state/operator.js", "dist/jira/changes.js", "dist/jira/mutations.js", "dist/jira/audience.js", "dist/jira/preparation.js", "dist/jira/attachment-links.js", "dist/tools/changes.js", "dist/tools/shared.js", "dist/tools/change-schemas.js", "dist/tools/change-permissions.js", "templates/jira.md", "templates/account.example.jsonc", "templates/commands/jira-get.md", "templates/commands/jira-list.md", "templates/commands/jira-update.md", "options.schema.json"];
+const required = ["dist/index.js", "dist/cli.js", "dist/uploads.js", "dist/core/proposals.js", "dist/core/confirmation.js", "dist/confirmation/page.js", "dist/confirmation/server.js", "dist/core/markdown.js", "dist/core/comment.js", "dist/core/adf-document.js", "dist/core/metadata.js", "dist/core/change-policy.js", "dist/state/store.js", "dist/state/coordinator.js", "dist/state/files.js", "dist/state/paths.js", "dist/state/errors.js", "dist/state/application.js", "dist/state/runtime.js", "dist/state/staging.js", "dist/state/multipart.js", "dist/state/operator.js", "dist/jira/changes.js", "dist/jira/mutations.js", "dist/jira/audience.js", "dist/jira/preparation.js", "dist/jira/attachment-links.js", "dist/tools/changes.js", "dist/tools/shared.js", "dist/tools/change-schemas.js", "dist/tools/change-permissions.js", "templates/jira.md", "templates/account.example.jsonc", "templates/commands/jira-get.md", "templates/commands/jira-list.md", "templates/commands/jira-update.md", "options.schema.json"];
 
 function validateManifest(manifest: Record<string, any>, version: string): void {
   if (manifest.name !== packageName || manifest.version !== version || typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(version) || manifest.exports?.["."] !== "./dist/index.js"
@@ -23,9 +23,10 @@ function validateManifest(manifest: Record<string, any>, version: string): void 
     || manifest.dependencies?.["better-sqlite3"] !== "13.2.0"
     || manifest.dependencies?.["mdast-util-from-markdown"] !== "2.0.2"
     || manifest.dependencies?.["mdast-util-gfm-table"] !== "2.0.0"
+    || manifest.dependencies?.micromark !== "4.0.3"
     || manifest.dependencies?.["micromark-extension-gfm-table"] !== "2.1.1"
     || manifest.issuekeeperState?.database !== stateCompatibility.database || manifest.issuekeeperState?.plan !== stateCompatibility.plan
-    || Object.keys(manifest.dependencies ?? {}).length !== 7) throw new Error("Paquete incompatible o con scripts de instalación no admitidos.");
+    || Object.keys(manifest.dependencies ?? {}).length !== 8) throw new Error("Paquete incompatible o con scripts de instalación no admitidos.");
 }
 
 export function validateStorageEngine(root: string): void {

@@ -40,7 +40,7 @@ beforeEach(async () => {
   await writeFile(join(installed, "dist/index.js"), "export default {};");
   await writeFile(join(installed, "dist/cli.js"), "#!/usr/bin/env node\n");
   await writeFile(join(installed, "dist/uploads.js"), "export {};");
-  for (const name of ["core/proposals", "core/review", "core/markdown", "core/comment", "core/adf-document", "core/metadata", "core/change-policy", "state/store", "state/coordinator", "state/files", "state/paths", "state/errors", "state/application", "state/runtime", "state/staging", "state/multipart", "state/review", "state/operator", "jira/changes", "jira/mutations", "jira/audience", "jira/preparation", "jira/attachment-links", "tools/changes", "tools/shared", "tools/change-schemas", "tools/change-permissions"]) {
+  for (const name of ["core/proposals", "core/confirmation", "confirmation/page", "confirmation/server", "core/markdown", "core/comment", "core/adf-document", "core/metadata", "core/change-policy", "state/store", "state/coordinator", "state/files", "state/paths", "state/errors", "state/application", "state/runtime", "state/staging", "state/multipart", "state/operator", "jira/changes", "jira/mutations", "jira/audience", "jira/preparation", "jira/attachment-links", "tools/changes", "tools/shared", "tools/change-schemas", "tools/change-permissions"]) {
     await mkdir(join(installed, "dist", name.split("/")[0]!), { recursive: true });
     await writeFile(join(installed, "dist", `${name}.js`), "export {};");
   }

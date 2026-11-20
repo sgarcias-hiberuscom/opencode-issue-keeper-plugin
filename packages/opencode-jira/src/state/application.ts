@@ -1,6 +1,6 @@
 import type { ChangePlan, StepReceipt, StoredChange } from "../core/proposals.js";
 import { planHash, validatePlan } from "../core/proposals.js";
-import { assertReviewed, changeReview, type ChangeReview, type ReviewEvidence } from "../core/review.js";
+import { changeConfirmation, type ChangeConfirmation } from "../core/confirmation.js";
 import { cancellation, IssueKeeperError } from "../errors.js";
 import { metrics } from "../metrics.js";
 import { withChangeStore } from "./coordinator.js";
@@ -21,13 +21,14 @@ export type StepOutcome = { outcome: "confirmed"; receipt: StepReceipt } | { out
 type Step = ChangePlan["steps"][number];
 export interface ChangePorts<Binding> {
   validate: (plan: ChangePlan, context: ChangeContext, purpose?: "apply" | "verify", progress?: StoredChange) => Promise<ChangeValidation<Binding>>;
-  present: (review: ChangeReview, context: ChangeContext, recorded?: ReviewEvidence) => Promise<ReviewEvidence>;
-  authorize: (review: ChangeReview, context: ChangeContext) => Promise<void>;
   send: (plan: ChangePlan, step: Step, binding: Binding, context: ChangeContext, beforeSend: () => Promise<void>, progress: StoredChange) => Promise<StepOutcome>;
   verify: (plan: ChangePlan, step: Step, receipt: StepReceipt, binding: Binding, context: ChangeContext) => Promise<boolean | { updated: string }>;
+  confirm: (confirmation: ChangeConfirmation, context: ChangeContext, expiresAt: string, validate: () => Promise<void>, scope: string) => Promise<void>;
 }
 
-function permissionWait(pending: Promise<void>, signal: AbortSignal, validate: () => Promise<void>): Promise<void> {
+export const confirmationScope = ({ sessionID, locationID }: { sessionID: string; locationID: string }) => JSON.stringify([sessionID, locationID]);
+
+export function permissionWait(pending: Promise<void>, signal: AbortSignal, validate: () => Promise<void>): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -61,7 +62,7 @@ export class ChangeApplication<Binding> {
       try {
         const plan = validatePlan(input);
         await this.validate(plan, context);
-        changeReview(plan);
+        changeConfirmation(plan);
         await this.context(plan, context);
         const saved = await store.prepare(plan);
         metrics.increment("proposals.prepared", { account: plan.account });
@@ -112,18 +113,18 @@ export class ChangeApplication<Binding> {
       const resumable = saved.execution.state === "unknown" && Object.keys(saved.receipts).length > 0 && saved.execution.steps.some((step) => step.state === "pending") && saved.execution.steps.every((step) => step.state === "pending" || step.state === "confirmed" && saved.receipts[step.id]?.verifiedAt);
       if (saved.execution.state !== "prepared" && !resumable) return saved;
       const plan = saved.plan;
-      const review = changeReview(plan);
-      const recorded = store.hasReviewed(proposalId, review.reviewHash) ? { payloadHash: review.payloadHash, reviewHash: review.reviewHash, complete: true } : undefined;
-      assertReviewed(review, await this.ports.present(review, context, recorded));
+      const view = changeConfirmation(plan);
       await this.context(plan, context);
       if (resumable) store.resume(proposalId, saved.execution.revision);
       else store.claim(proposalId, saved.execution.revision);
       try {
         await this.validate(plan, context, true, store.get(proposalId));
-        await permissionWait(this.ports.authorize(review, context), context.signal, async () => {
+        await this.ports.confirm(view, context, plan.expiresAt, async () => {
           await this.context(plan, context);
           if ((this.options.now?.() ?? new Date()).getTime() >= Date.parse(plan.expiresAt)) throw new StateError("EXPIRED");
-        });
+          await this.validate(plan, context, true, store.get(proposalId));
+        }, confirmationScope(plan));
+        if ((this.options.now?.() ?? new Date()).getTime() >= Date.parse(plan.expiresAt)) throw new StateError("EXPIRED");
         for (const step of plan.steps) {
           if (store.get(proposalId).receipts[step.id]?.verifiedAt) continue;
           const validation = await this.validate(plan, context, true, store.get(proposalId));

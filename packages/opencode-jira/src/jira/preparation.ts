@@ -60,12 +60,13 @@ export class JiraPreparation {
     const plan: ChangePlan = { version: 1, id: randomUUID(), sessionID: scope.sessionID, locationID: scope.locationID, account: account.id, site: account.siteUrl, credentialIdentity: credential.identity, issueId: issue.id, issueKey: issue.key, projectKey: issue.fields.project.key, kind, expectedUpdated: issue.fields.updated, policyFingerprint: changePolicyFingerprint(this.config, account), createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + this.config.changes.ttlSeconds * 1000).toISOString(), files: [], steps: [{ id: "mutation", kind: "mutation", fileRefs: [] }], payload: {}, summary: `${kind}: ${issue.key}` };
     if (kind === "fields" || kind === "transition") {
       let raw = kind === "fields" ? await this.http.jsonBound(account, `rest/api/3/issue/${issue.key}/editmeta`, credential, context.signal) : undefined;
-      let statusId: string | undefined;
+      let transition: { id: string; name: string; to: { id: string; name: string } } | undefined;
       if (kind === "transition") {
         const transitions = parse(Transitions, await this.http.jsonBound(account, `rest/api/3/issue/${issue.key}/transitions?expand=transitions.fields`, credential, context.signal));
         const target = transitions.transitions.find((item) => item.id === (input as Transition).transitionId);
         if (!target) throw new IssueKeeperError("CONFLICT", "La transición no está disponible.");
-        raw = { fields: target.fields }; statusId = target.to.id;
+        raw = { fields: target.fields };
+        transition = { id: target.id, name: target.name, to: { id: target.to.id, name: target.to.name } };
       }
       const metadata = normalizeMetadata(raw);
       let existing = issue.fields as Record<string, JsonValue>;
@@ -75,7 +76,7 @@ export class JiraPreparation {
         existing = fresh.fields as Record<string, JsonValue>;
       }
       const changes = await validateFieldChanges({ ...((input as Update).fields ? { fields: (input as Update).fields } : {}), ...(kind === "fields" && (input as Update).update ? { update: (input as Update).update } : {}) }, metadata, { restricted: account.restrictedUpdateFields, transition: kind === "transition", existing, validatePerson: async (id, field) => { if (field === "assignee") await this.audience.assignable(account, issue.key, id, credential, context.signal); else await this.audience.person(account, { issueKey: issue.key, projectKey: issue.fields.project.key }, id, "ticket", undefined, credential, context.signal); } });
-      plan.payload = { request: { kind, issueKey: issue.key, ...changes, ...(kind === "transition" ? { transitionId: (input as Transition).transitionId } : {}) }, expectedFields: finalFields(changes, existing), previousFields: Object.fromEntries([...new Set([...Object.keys(changes.fields ?? {}), ...Object.keys(changes.update ?? {})])].map((field) => [field, existing[field] ?? null])), ...(statusId ? { expectedStatusId: statusId } : {}), warnings: requested.some((field) => metadata.find((item) => item.id === field)?.type === "adf") ? ["Sustitución completa de documento ADF; no se reconstruye desde texto leído."] : [] };
+      plan.payload = { request: { kind, issueKey: issue.key, ...changes, ...(transition ? { transitionId: transition.id } : {}) }, expectedFields: finalFields(changes, existing), previousFields: Object.fromEntries([...new Set([...Object.keys(changes.fields ?? {}), ...Object.keys(changes.update ?? {})])].map((field) => [field, existing[field] ?? null])), ...(transition ? { expectedStatusId: transition.to.id, transition } : {}), warnings: requested.some((field) => metadata.find((item) => item.id === field)?.type === "adf") ? ["Sustitución completa de documento ADF; no se reconstruye desde texto leído."] : [] };
       return plan;
     }
     const content = input as Comment & Upload;

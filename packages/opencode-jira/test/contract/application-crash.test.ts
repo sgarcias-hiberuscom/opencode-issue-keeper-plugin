@@ -26,7 +26,7 @@ describe("[G2][TST-01][RC-03/04] integrated application process recovery", () =>
     expect(saved.execution.state).toBe(checkpoint === "verified" ? "applied" : "unknown");
     expect(saved.execution.steps[0]!.state).toBe(({ review: "pending", sending: "unknown", accepted: "unknown", confirmed: "confirmed", verified: "confirmed" })[checkpoint]);
     const unexpected = async (): Promise<never> => { throw new Error("Recovery must not dispatch another operation"); };
-    const ports: ChangePorts<unknown> = { validate: unexpected, present: unexpected, authorize: unexpected, send: unexpected, verify: unexpected };
+    const ports: ChangePorts<unknown> = { validate: unexpected, confirm: unexpected, send: unexpected, verify: unexpected };
     const application = new ChangeApplication(ports, { data });
     await expect(application.apply(saved.plan.id, { sessionID: saved.plan.sessionID, signal: new AbortController().signal, resolve: async () => ({ sessionID: saved.plan.sessionID, locationID: saved.plan.locationID }) })).resolves.toEqual(saved);
     const ledger = await readFile(join(data, "synthetic-remote-ledger"), "utf8").catch(() => "");

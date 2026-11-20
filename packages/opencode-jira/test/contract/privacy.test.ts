@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { changeFixture } from "../change-fixtures.js";
 import { json } from "../helpers.js";
-import { changeReview, reviewHTML } from "../../src/core/review.js";
+import { changeConfirmation } from "../../src/core/confirmation.js";
+import { confirmationPage } from "../../src/confirmation/page.js";
 import { inspectProposal } from "../../src/state/operator.js";
 
 const SENTINEL = `ik-sentinel-${randomUUID()}`;
@@ -155,7 +156,8 @@ describe("[7.5][7.6][10.5] privacy sentinel across the tool surface", () => {
     }
     for (const id of proposals) {
       const saved = await f.saved({ id } as never);
-      const rendered = [reviewHTML(changeReview(saved.plan)), changeReview(saved.plan).text, JSON.stringify(await inspectProposal(id, f.data)), JSON.stringify(saved)].join("\n");
+      const view = changeConfirmation(saved.plan);
+      const rendered = [confirmationPage({ ...view, expiresAt: saved.plan.expiresAt, csrf: "synthetic", tool: "jira_change_apply" }), view.text, JSON.stringify(await inspectProposal(id, f.data)), JSON.stringify(saved)].join("\n");
       for (const forbidden of [SENTINEL, "Basic ", "Authorization", EMAIL]) expect(rendered).not.toContain(forbidden);
     }
   });

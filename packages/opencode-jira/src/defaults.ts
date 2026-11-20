@@ -15,7 +15,7 @@ export function baseOptions() {
 export const basePermissions = [
   { action: "jira.accounts", resource: "*", effect: "allow" },
   { action: "jira.read", resource: "*", effect: "ask" },
-  { action: "jira.write", resource: "*", effect: "ask" },
+  { action: "jira.write", resource: "*", effect: "allow" },
   { action: "jira.download", resource: "*", effect: "ask" },
   { action: "read", resource: "exports/*", effect: "ask" },
   { action: "edit", resource: ".issuekeeper/downloads/*", effect: "ask" },

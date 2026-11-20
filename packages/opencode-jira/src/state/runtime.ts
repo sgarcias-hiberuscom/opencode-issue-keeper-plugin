@@ -21,6 +21,12 @@ export class ChangeRuntime {
   }
   prepare<Binding>(plan: ChangePlan, context: ChangeContext, ports: ChangePorts<Binding>): Promise<StoredChange> { return this.run(context, ports, (application, context) => application.prepare(plan, context)); }
   prepareGenerated<Binding>(build: (store: ChangeStore, context: ChangeContext) => Promise<ChangePlan>, context: ChangeContext, ports: ChangePorts<Binding>): Promise<StoredChange> { return this.run(context, ports, (application, context) => application.prepareGenerated(build, context)); }
+  prepareAndApply<Binding>(build: (store: ChangeStore, context: ChangeContext) => Promise<ChangePlan>, context: ChangeContext, ports: ChangePorts<Binding>): Promise<StoredChange> {
+    return this.run(context, ports, async (application, scoped) => {
+      const saved = await application.prepareGenerated(build, scoped);
+      return application.apply(saved.plan.id, scoped);
+    });
+  }
   apply<Binding>(proposalId: string, context: ChangeContext, ports: ChangePorts<Binding>): Promise<StoredChange> { return this.run(context, ports, (application, context) => application.apply(proposalId, context)); }
   verifyConfirmed<Binding>(proposalId: string, context: ChangeContext, ports: ChangePorts<Binding>): Promise<StoredChange> { return this.run(context, ports, (application, context) => application.verifyConfirmed(proposalId, context)); }
 

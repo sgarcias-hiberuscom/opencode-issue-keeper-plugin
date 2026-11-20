@@ -239,14 +239,6 @@ export class ChangeStore {
       execution.state = "applying";
     }, at);
   }
-  acknowledgeReview(proposalId: string, revision: number, reviewHash: string): StoredChange {
-    if (!Sha256.safeParse(reviewHash).success) throw new StateError("INVALID");
-    const at = this.at();
-    return this.update(proposalId, revision, `reviewed:${reviewHash}`, ({ plan, execution }) => {
-      if (execution.state !== "prepared") throw new StateError("CONFLICT");
-      if (Date.parse(at) < Date.parse(plan.createdAt) || Date.parse(at) >= Date.parse(plan.expiresAt)) throw new StateError("EXPIRED");
-    }, at);
-  }
   resume(proposalId: string, revision: number): StoredChange {
     const at = this.at();
     return this.update(proposalId, revision, "continued", ({ plan, execution, receipts }) => {
@@ -256,10 +248,6 @@ export class ChangeStore {
       if (!owner || owner.proposal !== proposalId) throw new StateError("CONFLICT");
       execution.state = "applying";
     }, at);
-  }
-  hasReviewed(proposalId: string, reviewHash: string): boolean {
-    this.get(proposalId);
-    return Sha256.safeParse(reviewHash).success && Boolean(this.one("SELECT sequence FROM events WHERE proposal=? AND event=? LIMIT 1", proposalId, `reviewed:${reviewHash}`));
   }
   sending(proposalId: string, revision: number, stepId: string, value?: string): StoredChange {
     const at = this.at(value);

@@ -49,9 +49,15 @@ describe("[11.4][cli] global status arguments", () => {
   it("keeps status --global --proposal working", () => {
     expect(parseArguments(["status", "--global", "--proposal", "proposal-1"])).toEqual({ command: "status", source: undefined, proposalId: "proposal-1" });
   });
-  it("still requires --proposal for review and verify", () => {
-    expect(() => parseArguments(["review", "--global"])).toThrow();
+  it("still requires --proposal for verify", () => {
     expect(() => parseArguments(["verify", "--global"])).toThrow();
+  });
+  it("[6.9] rejects the review command as unknown usage", async () => {
+    const print = vi.fn();
+    const accept = vi.fn(async () => false);
+    expect(await main(["review", "--global", "--proposal", "proposal-1"], { print, accept })).toBe(1);
+    expect(print).toHaveBeenCalledWith(expect.stringMatching(/^Uso: issuekeeper-jira install/));
+    expect(accept).not.toHaveBeenCalled();
   });
   it("explains an empty global status without creating state", async () => {
     const data = await mkdtemp("/tmp/opencode/jira-cli-status-");

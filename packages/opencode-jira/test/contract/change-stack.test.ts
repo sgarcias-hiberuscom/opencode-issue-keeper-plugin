@@ -8,7 +8,6 @@ import { ChangeApplication, type ChangeContext } from "../../src/state/applicati
 import { ChangeStore } from "../../src/state/store.js";
 import { statePaths } from "../../src/state/paths.js";
 import { inspectProposal, verifyRecorded } from "../../src/state/operator.js";
-import { changeReview } from "../../src/core/review.js";
 import { changePolicyFingerprint } from "../../src/core/change-policy.js";
 import { config, issue, json, mockFetch } from "../helpers.js";
 import { planFixture } from "../state-fixtures.js";
@@ -49,10 +48,9 @@ async function fixture(kind: "fields" | "transition" = "fields", outcome = "succ
   const adapter = new JiraChangeAdapter(() => c, http, async () => {});
   const context: ChangeContext = { sessionID: plan.sessionID, signal: new AbortController().signal, resolve: async () => ({ sessionID: plan.sessionID, locationID: plan.locationID }) };
   const app = new ChangeApplication({ validate: adapter.validate.bind(adapter), send: adapter.send.bind(adapter), verify: adapter.verify.bind(adapter),
-    present: async (_review, _context, recorded) => { if (!recorded) throw new Error("review missing"); return recorded; }, authorize: async () => { if (denied) throw new Error("native denied"); },
+    confirm: async () => { if (denied) throw new Error("native denied"); },
   }, { data });
   await app.prepare(plan, context);
-  const store = new ChangeStore(data); store.acknowledgeReview(plan.id, 0, changeReview(plan).reviewHash); store.close();
   return { data, c, app, plan, context, account, fetcher, emitted: () => emitted, deny: () => { denied = true; }, drift: () => { drift = true; }, recoverVerification: () => { verificationFailure = false; } };
 }
 describe("[G2][TST-01][APL/HTTP/IDN/MET/REC] integrated durable application stack", () => {

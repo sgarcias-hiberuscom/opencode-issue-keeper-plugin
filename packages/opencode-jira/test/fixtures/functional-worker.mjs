@@ -31,8 +31,7 @@ const context = { sessionID: plan.sessionID, signal: new AbortController().signa
 const adapter = new JiraChangeAdapter(() => config, http, async () => {}, { data, authorizeDownload: async () => {} });
 const ports = {
   validate: async (...args) => { if (checkpoint === "verified" && args[3]?.receipts[target]?.verifiedAt) await pause(); return adapter.validate(...args); },
-  present: async (_review, _context, recorded) => recorded,
-  authorize: async () => {},
+  confirm: async () => {},
   send: async (plan, step, binding, context, beforeSend, progress) => { currentStep = step.id; return adapter.send(plan, step, binding, context, async () => { await beforeSend(); if (checkpoint === "sending" && step.id === target) await pause(); }, progress); },
   verify: async (plan, step, ...rest) => { if (checkpoint === "confirmed" && step.id === target) await pause(); return adapter.verify(plan, step, ...rest); },
 };

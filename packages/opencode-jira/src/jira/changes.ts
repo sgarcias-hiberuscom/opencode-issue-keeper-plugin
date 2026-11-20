@@ -18,7 +18,7 @@ import { attachmentLinkId } from "./attachment-links.js";
 import { adfText } from "./adf.js";
 import { PlatformAttachment } from "./schemas.js";
 
-export const PreparedPayload = z.strictObject({ request: z.json().optional(), upload: z.strictObject({ serviceDeskId: z.string().regex(/^\d+$/).optional(), additionalComment: z.strictObject({ body: z.string().min(1) }).optional() }).optional(), expectedFields: z.record(Field, z.json()).optional(), previousFields: z.record(Field, z.json()).optional(), expectedStatusId: RemoteId.optional(), publication: z.json().optional(), warnings: z.array(z.string()).optional() });
+export const PreparedPayload = z.strictObject({ request: z.json().optional(), upload: z.strictObject({ serviceDeskId: z.string().regex(/^\d+$/).optional(), additionalComment: z.strictObject({ body: z.string().min(1) }).optional() }).optional(), expectedFields: z.record(Field, z.json()).optional(), previousFields: z.record(Field, z.json()).optional(), expectedStatusId: RemoteId.optional(), transition: z.strictObject({ id: RemoteId, name: z.string(), to: z.strictObject({ id: RemoteId, name: z.string() }) }).optional(), publication: z.json().optional(), warnings: z.array(z.string()).optional() });
 export const ChangeIssue = z.looseObject({ id: RemoteId, key: z.string().max(100).regex(/^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/), fields: z.looseObject({ updated: Timestamp, project: z.looseObject({ key: z.string().max(100).regex(/^[A-Z][A-Z0-9_]*$/) }), status: z.looseObject({ id: RemoteId }) }) });
 const Issue = ChangeIssue;
 const SavedPublication = z.strictObject({ version: z.literal(1), adf: z.strictObject({ type: z.literal("doc"), version: z.literal(1), content: z.array(z.json()) }), wiki: z.string().min(1), readable: z.string() });

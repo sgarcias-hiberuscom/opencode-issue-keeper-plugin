@@ -3,17 +3,21 @@ import type { Service } from "../core/service.js";
 import { resolveChangeScope } from "../core/scope.js";
 import { operations } from "../core/operation.js";
 import type { HttpClient } from "../http.js";
-import type { ChangeContext } from "../state/application.js";
+import { confirmationScope, type ChangeContext } from "../state/application.js";
 import type { ChangeRuntime } from "../state/runtime.js";
 import { operatorSummary } from "../state/operator.js";
 import { JiraChangeAdapter } from "../jira/changes.js";
 import { JiraPreparation } from "../jira/preparation.js";
-import { nativeChangePermissions } from "./change-permissions.js";
+import { confirmChange } from "./change-permissions.js";
+import type { ConfirmationServer } from "../confirmation/server.js";
+import type { ChangeConfirmation } from "../core/confirmation.js";
+import { cancellation, IssueKeeperError } from "../errors.js";
 import { nativePermit, toolRegistrar, type Context, type Execution } from "./shared.js";
 import * as schemas from "./change-schemas.js";
 
-export async function registerChanges(ctx: Context, service: Service, http: HttpClient, runtime: ChangeRuntime, options: { data?: string } = {}): Promise<void> {
-  function dependencies(execution: Execution, account?: string) {
+export async function registerChanges(ctx: Context, service: Service, http: HttpClient, runtime: ChangeRuntime, options: { data?: string; confirmation: ConfirmationServer }): Promise<void> {
+  const { confirmation } = options;
+  function dependencies(execution: Execution, tool: string, account?: string) {
     const context: ChangeContext = { sessionID: execution.sessionID, signal: execution.signal, resolve: async () => resolveChangeScope(execution.sessionID, () => ctx.session.get({ sessionID: execution.sessionID }), service.location), onAccount: (account) => { const operation = operations.getStore(); if (operation) operation.account = account; } };
     const read = async (issueKey: string) => { if (account) await nativePermit(ctx, execution, "jira.read", [`${account}/issue/${issueKey}`]); };
     const preparation = new JiraPreparation(service.config, http, service.location, read);
@@ -25,25 +29,36 @@ export async function registerChanges(ctx: Context, service: Service, http: Http
       const [plan] = args;
       if (!account) await nativePermit(ctx, execution, "jira.read", [`${plan.account}/issue/${plan.issueKey}`]);
       return adapter.validate(...args);
-    }, send: adapter.send.bind(adapter), verify: adapter.verify.bind(adapter), ...nativeChangePermissions(ctx, execution) };
+    }, send: adapter.send.bind(adapter), verify: adapter.verify.bind(adapter),
+      confirm: (view: ChangeConfirmation, context: ChangeContext, expiresAt: string, validate: () => Promise<void>, scope: string) => confirmChange(ctx, execution, confirmation, view, context, expiresAt, tool, validate, scope),
+    };
     return { context, preparation, ports };
   }
   await ctx.tool.transform((editor) => {
     const add = toolRegistrar(editor, ctx, service, true);
-    add("issue_edit_metadata", "Consultar campos y operaciones editables del ticket, excluyendo restricciones locales. No autoriza escribir.", schemas.EditMetadataInput, async (input, execution) => { const d = dependencies(execution, input.account); return { data: await d.preparation.metadata(input, d.context) }; });
-    add("transitions_list", "Consultar transiciones reales y requisitos del workflow. No escribir status como campo ni inventar IDs.", schemas.TransitionsInput, async (input, execution) => { const d = dependencies(execution, input.account); return { data: await d.preparation.metadata(input, d.context, true) }; });
+    add("issue_edit_metadata", "Consultar campos y operaciones editables del ticket, excluyendo restricciones locales. No autoriza escribir.", schemas.EditMetadataInput, async (input, execution) => { const d = dependencies(execution, "jira_issue_edit_metadata", input.account); return { data: await d.preparation.metadata(input, d.context) }; });
+    add("transitions_list", "Consultar transiciones reales y requisitos del workflow. No escribir status como campo ni inventar IDs.", schemas.TransitionsInput, async (input, execution) => { const d = dependencies(execution, "jira_transitions_list", input.account); return { data: await d.preparation.metadata(input, d.context, true) }; });
     function prepare(kind: "fields" | "comment" | "transition" | "upload", input: Parameters<JiraPreparation["prepare"]>[1], execution: Execution) {
-      const d = dependencies(execution, input.account);
-      return runtime.prepareGenerated((store, context) => d.preparation.prepare(kind, input, store, context, async (path) => {
+      const tool = { fields: "jira_issue_update_prepare", comment: "jira_comment_prepare", transition: "jira_transition_prepare", upload: "jira_attachment_upload_prepare" }[kind];
+      const d = dependencies(execution, tool, input.account);
+      return runtime.prepareAndApply((store, context) => d.preparation.prepare(kind, input, store, context, async (path) => {
         await nativePermit(ctx, execution, "read", [relative(service.location, path)], { purpose: "Copia privada de carga Jira; no abrir contenido al modelo" });
-      }), d.context, d.ports).then((saved) => ({ data: { ...operatorSummary(saved), expiresAt: saved.plan.expiresAt, review: `issuekeeper-jira review --global --proposal ${saved.plan.id}`, files: saved.plan.files.map(({ stagedRef: _, ...file }) => file), notificationDelivery: "unknown" }, warnings: ["Propuesta preparada, no publicada. Revise íntegramente antes de aplicar; allow no acredita una decisión humana nueva."] }));
+      }), d.context, d.ports).then((saved) => ({ account: saved.plan.account, data: { ...operatorSummary(saved), expiresAt: saved.plan.expiresAt, files: saved.plan.files.map(({ stagedRef: _, ...file }) => file), notificationDelivery: "unknown" } }));
     }
-    add("issue_update_prepare", "Preparar atributos con fecha real y metadata, sin mutación. fields reemplaza; update admite operaciones validadas. No embeber comentarios, status ni adjuntos.", schemas.UpdatePrepareInput, (input, execution) => prepare("fields", input, execution));
-    add("comment_prepare", "Preparar comentario con audience obligatoria, plain por defecto o Markdown soportado; mentions son IDs validados y rangos UTF-16 de texto visible. No publica ni degrada formato. visibility sólo Platform. Esta preparación valida la audiencia y el acceso de cada mención y devuelve MENTION_NOT_ALLOWED si una persona no puede mencionarse: prepárese con la persona elegida por el usuario aunque los candidatos figuren como unverified.", schemas.CommentPrepareInput, (input, execution) => prepare("comment", input, execution));
-    add("transition_prepare", "Preparar una transición obtenida de transitions_list, con fecha real y campos requeridos. No cambia estado todavía.", schemas.TransitionPrepareInput, (input, execution) => prepare("transition", input, execution));
-    add("attachment_upload_prepare", "Preparar copias privadas autorizadas, fijadas por hash, desde uploadRoots. No transmite temporales. audience explícita. Comentario opcional sólo JSM, publicado una sola vez con adjuntos; no repetir con comment_prepare.", schemas.UploadPrepareInput, (input, execution) => prepare("upload", input, execution));
-    add("change_apply", "Aplicar sólo proposalId guardado en esta sesión/ubicación; una propuesta de otra sesión o ubicación devuelve PROPOSAL_INVALID y no se puede aplicar aquí. Requiere revisión íntegra por CLI y permiso nativo jira.write del hash exacto. Cuando el usuario pida aplicar o publicar, llama directamente: el servidor comprueba el registro de la revisión y devuelve FORBIDDEN si falta; no pidas al usuario confirmación adicional de la revisión ni la compruebes por tu cuenta. Tras una denegación o un fallo, la aplicación queda failed: no reenvíes ese ID ni ofrezcas hacerlo; prepara una propuesta nueva si el usuario insiste. No reintenta mutaciones. Parcial/desconocido: consultar status/verify; no preparar duplicados ni cambiar de cuenta.", schemas.ApplyInput, async (input, execution) => {
-      const d = dependencies(execution); const saved = await runtime.apply(input.proposalId, d.context, d.ports);
+    const browser = " Abre en el navegador la página de confirmación generada por el servidor y espera la decisión; si el usuario confirma, envía y verifica en esta misma llamada. No pidas que diga ‘aplica’ ni presentes tu resumen como la vista. Tras rechazo, caducidad o denegación, no reintentes; prepara de nuevo sólo si el usuario lo pide. Con CONFIRMATION_UNAVAILABLE explica que hace falta un escritorio con navegador.";
+    add("issue_update_prepare", "Preparar atributos con fecha real y metadata. fields reemplaza; update admite operaciones validadas. No embeber comentarios, status ni adjuntos." + browser, schemas.UpdatePrepareInput, (input, execution) => prepare("fields", input, execution));
+    add("comment_prepare", "Preparar comentario con audience obligatoria, plain por defecto o Markdown soportado; mentions son IDs validados y rangos UTF-16 de texto visible. No degrada formato. visibility sólo Platform. Valida audiencia y acceso de cada mención y devuelve MENTION_NOT_ALLOWED cuando corresponda; usa la persona elegida por el usuario aunque los candidatos figuren como unverified." + browser, schemas.CommentPrepareInput, (input, execution) => prepare("comment", input, execution));
+    add("transition_prepare", "Preparar una transición obtenida de transitions_list, con fecha real y campos requeridos." + browser, schemas.TransitionPrepareInput, (input, execution) => prepare("transition", input, execution));
+    add("attachment_upload_prepare", "Preparar copias privadas autorizadas, fijadas por hash, desde uploadRoots. No transmite temporales antes de la confirmación. audience explícita. Comentario opcional sólo JSM, publicado una sola vez con adjuntos; no repetir con comment_prepare." + browser, schemas.UploadPrepareInput, (input, execution) => prepare("upload", input, execution));
+    add("change_apply", "Continuar sólo un proposalId de esta sesión y ubicación en estado prepared o con remanente pendiente acreditado. Abre de nuevo la página de confirmación con la misma vista. Otra sesión o ubicación devuelve PROPOSAL_INVALID. No reintenta mutaciones. Parcial/desconocido: consultar status/verify; no preparar duplicados ni cambiar de cuenta.", schemas.ApplyInput, async (input, execution) => {
+      const d = dependencies(execution, "jira_change_apply");
+      const reopening = await confirmation.reopen(input.proposalId, async () => {
+        const scope = await d.context.resolve();
+        cancellation(d.context.signal);
+        return confirmationScope(scope);
+      });
+      if (reopening === "wrong-scope") throw new IssueKeeperError("PROPOSAL_INVALID", "La propuesta pertenece a otra sesión o ubicación.");
+      const saved = await runtime.apply(input.proposalId, d.context, d.ports);
       return { account: saved.plan.account, data: { ...operatorSummary(saved), notificationDelivery: "unknown" } };
     });
   });

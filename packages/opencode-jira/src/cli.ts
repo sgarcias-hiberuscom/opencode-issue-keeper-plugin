@@ -7,7 +7,6 @@ import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import { IssueKeeperError } from "./errors.js";
 import { check, install, uninstall, type InstallerIO } from "./installer/index.js";
-import { reviewProposal } from "./state/review.js";
 import { LocalId } from "./core/proposals.js";
 import { inspectProposal, installedConfiguration, summarizeExecutions, verifyRecorded } from "./state/operator.js";
 import { statePaths, userDataDirectory } from "./state/paths.js";
@@ -15,8 +14,8 @@ import { StateError } from "./state/errors.js";
 
 export function parseArguments(args: string[]) {
   const [command, ...rest] = args;
-  const proposalCommand = ["review", "status", "verify"].includes(command ?? "");
-  if (!["install", "check", "uninstall", "review", "status", "verify"].includes(command ?? "") || !rest.includes("--global")) throw new Error("Uso: issuekeeper-jira install --global [--source local|archivo.tgz] | check --global | uninstall --global | review|verify --global --proposal ID | status --global [--proposal ID]");
+  const proposalCommand = ["status", "verify"].includes(command ?? "");
+  if (!["install", "check", "uninstall", "status", "verify"].includes(command ?? "") || !rest.includes("--global")) throw new Error("Uso: issuekeeper-jira install --global [--source local|archivo.tgz] | check --global | uninstall --global | verify --global --proposal ID | status --global [--proposal ID]");
   const allowed = command === "install" ? ["--global", "--source"] : proposalCommand ? ["--global", "--proposal"] : ["--global"];
   let source: string | undefined;
   let proposalId: string | undefined;
@@ -62,14 +61,6 @@ export async function main(args = process.argv.slice(2), io: InstallerIO = {
       io.print(JSON.stringify(await verifyRecorded(proposalId!, await installedConfiguration(), { authorizeDownload: async (plan, id) => {
         if (!await io.accept(`Verificar SHA-256 remoto de ${plan.account}/issue/${plan.issueKey}/attachment/${id}. Se descargarán bytes para hash, sin guardarlos ni abrirlos; no se enviarán mutaciones.`)) throw new IssueKeeperError("FORBIDDEN", "Descarga de verificación no autorizada.");
       } }), null, 2)); return 0;
-    }
-    if (command === "review") {
-      if (!stdin.isTTY || !stdout.isTTY) throw new IssueKeeperError("FORBIDDEN", "La revisión requiere una terminal humana; no admite --yes ni entrada por tubería.");
-      await reviewProposal(proposalId!, { print: io.print, readHash: async () => {
-        const prompt = createInterface({ input: stdin, output: stdout });
-        try { return await prompt.question("SHA-256 de la vista completa (vacío cancela): "); } finally { prompt.close(); }
-      } });
-      return 0;
     }
     if (command === "check") return await check(io);
     if (command === "install") await install(source!, io);

@@ -167,27 +167,30 @@ Cargas protegidas:
 
 Cargar el plugin con base vacía no abre el almacén ni usa la red.
 
-### Revisión y procedimiento del operador
+### Confirmación y procedimiento del operador
 
 El núcleo interno ya integra preparación sin mutación, contexto de sesión,
-huella de política, identidad efímera ligada a la credencial, revisión completa,
+huella de política, identidad efímera ligada a la credencial, confirmación en navegador,
 permiso y revalidación antes de cada envío, journal/recibos y comprobación directa.
 Las mutaciones JSON y multipart tienen destinos tipados, intento único y cero
 redirecciones/reintentos, también ante 429/5xx. El multipart sólo lee el descriptor
 de staging verificado, con streaming/hash y cabecera anti-XSRF. No hay canal HTTP
 genérico para el modelo ni herramienta de carga directa.
 
-El cliente web OpenCode 2.3.0 **no muestra la metadata completa del permiso**.
-El spike de servidor abrió SQLite desde su proceso real de plugins (Node
-26.3.0); es una comprobación adicional de carga/esquema, no una matriz completa
-de regresión Node 26. OpenCode aporta sus módulos de host `@opencode/plugin` y
-`effect`: no se fuerzan rutas absolutas a otra copia de esos módulos.
-La vista inicial de revisión es un HTML privado estático, sin scripts,
-enlaces activos ni red, ligado a propuesta/hash. Máximo 256 KiB de revisión:
-excederlo bloquea, nunca trunca. Para propuestas preparadas:
+Cada herramienta `*_prepare` guarda el plan, abre una página local de
+confirmación en `127.0.0.1` y espera. Sólo el botón **Confirmar** autoriza el
+envío y la verificación en esa misma llamada; **Rechazar** no envía nada.
+La vista no usa JavaScript ni recursos externos y está ligada a la huella del
+plan. Si excede 256 KiB, la preparación falla sin guardar una vista truncada.
+
+Se requiere escritorio Linux con navegador gráfico y `xdg-open` en la misma
+máquina que OpenCode. Si no se puede abrir, se devuelve
+`CONFIRMATION_UNAVAILABLE` sin enviar cambios. Con cuentas de escritura,
+configura el permiso de terminal del agente en `ask` o `deny`.
+
+Para investigar una propuesta:
 
 ```bash
-issuekeeper-jira review --global --proposal ID
 issuekeeper-jira status --global --proposal ID
 issuekeeper-jira verify --global --proposal ID
 ```
@@ -198,14 +201,10 @@ pendiente más antiguo) en modo sólo lectura, sin abrir la base para escritura 
 purgar. No incluye claves de ticket, rutas ni contenido. Con `--proposal` el
 comportamiento no cambia.
 
-`review` exige terminal local: el usuario abre la ruta impresa en el navegador y copia
-el hash de la vista que figura al final. No acepta `--yes` ni tuberías. Registra
-acceso/revisión del documento exacto, **no autorización de envío**; la aplicación
-requiere además `jira.write` del recurso exacto
-`alias/issue/KEY/change/tipo/audiencia/hash`. `save` usa sólo ese recurso. La
-revisión se exige también bajo `allow`; éste no se anuncia como decisión humana
-nueva. El HTML temporal propio se retira al terminar; una caída puede dejar un
-huérfano privado que cuenta para cuota.
+`jira.write` se evalúa antes de abrir la página para el recurso exacto
+`alias/issue/KEY/change/tipo/audiencia/hash`. `deny` bloquea; `ask` pregunta
+primero en OpenCode; `allow` (el valor por defecto) abre la página directamente.
+Ni `allow`, ni un permiso guardado, ni `--auto` sustituyen el botón.
 
 `status` no transmite. `verify`, también desde terminal local, sólo comprueba por
 lecturas los recibos ya confirmados y puede completar su verificación aunque haya
@@ -215,7 +214,8 @@ conservan bloqueados. La continuidad multifase se detiene si no puede acreditars
 frescura; no se atribuyen automáticamente al propio plan todos los cambios de
 `updated`. Sólo un remanente `pending`, con anteriores confirmados/verificados,
 puede continuar con `jira_change_apply`, dentro del TTL y tras nueva evaluación
-de permiso. Los pasos `unknown`, `sending` recuperados o rechazados no se repiten.
+de permiso y confirmación en el navegador. Los pasos `unknown`, `sending`
+recuperados o rechazados no se repiten.
 Entre archivos Platform se exige historial completo desde la fecha base que
 atribuya únicamente los adjuntos del paso a la identidad aprobada; historial
 insuficiente o una automatización ajena detiene la continuidad. No es CAS Jira.
@@ -282,7 +282,7 @@ La audiencia nunca cambia para conseguir compatibilidad.
 | HTML, imágenes y elementos sin equivalencia | Rechazo, sin ejecutar recursos | Rechazo, sin degradación silenciosa |
 
 Ante `FORMAT_INVALID`/`FORMAT_NOT_SUPPORTED`, aceptar una alternativa significa
-preparar **otro plan**, con hash y revisión nuevos; nunca convertir al aplicar.
+preparar **otro plan**, con hash y confirmación nuevos; nunca convertir al aplicar.
 
 Alternativa manual: integrar [opencode.example.jsonc](./opencode.example.jsonc)
 sin reemplazar la configuración existente y registrar
@@ -297,12 +297,12 @@ El tarball incluye [jira-get](./templates/commands/jira-get.md),
 (por defecto `~/.config/opencode/commands/`), sin sobrescribir personalizaciones.
 No se registran automáticamente ni el instalador se apropia de comandos ajenos.
 
-`/jira-update En trabajo, añade la etiqueta analizado a IK-123` sólo consulta y
-prepara; no invoca apply ni constituye aprobación. Para una carga, indicar
-archivos dentro de `uploadRoots`, audiencia y comentario JSM opcional. Los IDs y
-la fecha salen de consultas, no de ejemplos. Después, revisar en la terminal con
-el comando exacto devuelto y pedir la aplicación en la misma sesión. Ante un
-resultado parcial/incierto, seguir el [procedimiento del operador](#revisión-y-procedimiento-del-operador).
+`/jira-update En trabajo, añade la etiqueta analizado a IK-123` consulta y
+prepara el cambio. La herramienta espera la decisión en el navegador; el texto
+del comando no constituye aprobación. Para una carga, indica archivos dentro de
+`uploadRoots`, audiencia y comentario JSM opcional. Los IDs y la fecha salen de
+consultas, no de ejemplos. Ante un resultado parcial o incierto, sigue el
+[procedimiento del operador](#confirmación-y-procedimiento-del-operador).
 
 ## Cuentas y secretos
 
@@ -445,7 +445,7 @@ Predeterminados compartidos en `src/defaults.ts`: 20 s HTTP, 3 intentos, 1 MiB J
 3 concurrentes por alias y un tope compartido de **3 por sitio** (ambos toman
 `maxConcurrentPerAccount`); el backoff libera ambos permisos. Salida 25/100 y
 12000 caracteres; adjuntos 20 MiB, 120 s, `overwrite: false` como único valor.
-Binarios sin reintentos. Las opciones no anulan `readOnly`, revisión íntegra,
+Binarios sin reintentos. Las opciones no anulan `readOnly`, confirmación en navegador,
 restricciones ni permisos nativos. `remoteWrites` por cuenta sólo anuncia
 disponibilidad local configurada: no garantiza permisos Jira.
 
@@ -514,7 +514,8 @@ node scripts/live-write-campaign.mjs /ruta/paquete-instalado \
 El directorio de salida debe ser nuevo y contener el runtime aislado. No cambia la
 configuración original: habilita sólo las cuentas QA seleccionadas en memoria.
 Exige lista cerrada de destinos y presupuesto; comprueba `sending` duradero y
-recurso/hash exactos antes del transporte. Guarda revisiones, planes/recibos y
+recurso/hash exactos antes del transporte. Cada escritura requiere confirmación
+humana en el navegador local; el controlador no simula esa decisión. Guarda planes/recibos y
 ledger privado sin cabeceras ni URLs de medios, y se detiene ante un fallo sin
 repetir el envío. No se debe relanzar una campaña incierta: recuperar mediante
 `status`/`verify`, sin editar estados ni crear propuestas duplicadas.
@@ -522,7 +523,7 @@ repetir el envío. No se debe relanzar una campaña incierta: recuperar mediante
 El controlador es una utilidad del checkout, no una herramienta del modelo ni
 parte del tarball. Sus permisos SDK son **instrumentados**, no decisiones humanas.
 
-En comentarios restringidos, la revisión conserva el nombre y la referencia
+En comentarios restringidos, la página muestra el nombre y la referencia
 resuelta. Para grupos se fija además su ID estable y se revalida antes del envío;
 no se acepta que otro grupo sustituya al original bajo el mismo nombre. Jira
 recibe sólo `identifier` (o `value` para planes antiguos compatibles), nunca ambos.

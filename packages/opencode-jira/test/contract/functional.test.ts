@@ -57,11 +57,10 @@ describe("[MET/APL/REG][AT/TR] functional tools", () => {
     expect(prepare).toContain("MENTION_NOT_ALLOWED");
     expect(prepare).toContain("aunque los candidatos figuren como unverified");
     const apply = f.harness.tools.get("change_apply")!.description;
-    expect(apply).toContain("llama directamente");
-    expect(apply).toContain("FORBIDDEN");
-    expect(apply).toContain("no pidas al usuario confirmación adicional");
+    expect(apply).toContain("estado prepared o con remanente pendiente acreditado");
+    expect(apply).toContain("Abre de nuevo la página de confirmación con la misma vista");
     expect(apply).toContain("PROPOSAL_INVALID");
-    expect(apply).toContain("no reenvíes ese ID ni ofrezcas hacerlo");
+    expect(apply).toContain("No reintenta mutaciones");
   });
   it.each([false, true])("prepares, journals, verifies and deduplicates incremental fields (scoped=%s)", async (scoped) => {
     const f = await fixture(scoped); const plan = await f.prepare("issue_update_prepare", { update: { labels: [{ add: "new" }, { remove: "read" }] } });
@@ -352,10 +351,11 @@ describe("[ARC/UP/REC][UP-01–10][RC-05–09] pinned uploads", () => {
     f.harness.assert.mockImplementation(async (request: unknown) => { if ((request as { action: string }).action === "jira.write") throw new Error("native refusal"); });
     await expect(f.harness.invoke("change_apply", { proposalId: plan.id })).rejects.toThrow("native refusal"); expect(f.ledger).toHaveLength(0); expect(f.temporaries.size).toBe(0);
   });
-  it("does not equate allow with full review of an upload", async () => {
-    const f = await fixture(); const plan = await f.prepare("attachment_upload_prepare", { audience: "public", files: [await f.source()] }, false);
-    const result = await f.harness.invoke("change_apply", { proposalId: plan.id }); expect(result.error.code).toBe("FORBIDDEN"); expect(result.account).toBe("work"); expect(f.ledger).toHaveLength(0);
-    expect(f.harness.assert.mock.calls.some(([request]) => (request as { action: string }).action === "jira.write")).toBe(false);
+  it("[7.3] does not equate allow with browser confirmation of an upload", async () => {
+    const f = await fixture(); const plan = await f.prepare("attachment_upload_prepare", { audience: "public", files: [await f.source()] });
+    f.harness.decide("reject");
+    const result = await f.harness.invoke("change_apply", { proposalId: plan.id }); expect(result.error.code).toBe("CONFIRMATION_REJECTED"); expect(result.account).toBe("work"); expect(f.ledger).toHaveLength(0);
+    expect(f.harness.assert.mock.calls.some(([request]) => (request as { action: string }).action === "jira.write")).toBe(true);
   });
 });
 function statePath(data: string) { return join(data, "runtime", "staging"); }

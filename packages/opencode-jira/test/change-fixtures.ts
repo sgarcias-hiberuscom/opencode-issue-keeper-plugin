@@ -9,7 +9,6 @@ import { JiraCloud } from "../src/jira/cloud.js";
 import { toolHarness } from "./harness.js";
 import { ChangeStore } from "../src/state/store.js";
 import { statePaths } from "../src/state/paths.js";
-import { changeReview } from "../src/core/review.js";
 import type { ChangePlan, JsonValue } from "../src/core/proposals.js";
 
 export async function changeFixture(scoped = false, dataOverride?: string) {
@@ -113,11 +112,11 @@ export async function changeFixture(scoped = false, dataOverride?: string) {
     throw new Error(`Unexpected synthetic endpoint: ${path}`);
   });
   const http = new HttpClient(c, fetcher); const service = await Service.create(c, location, new JiraCloud(c, http)); const harness = await toolHarness(service, { http, data });
-  async function prepare(tool: string, extra: Record<string, unknown> = {}, acknowledge = true) {
+  async function prepare(tool: string, extra: Record<string, unknown> = {}) {
     const result = await harness.invoke(tool, { account: "work", issueKey: remote.key, expectedUpdated: remote.fields.updated, ...extra });
     expect(result.ok, JSON.stringify(result)).toBe(true);
     const store = new ChangeStore(data); let saved;
-    try { saved = store.get(result.data.proposalId); if (acknowledge) store.acknowledgeReview(saved.plan.id, saved.execution.revision, changeReview(saved.plan).reviewHash); } finally { store.close(); }
+    try { saved = store.get(result.data.proposalId); } finally { store.close(); }
     return saved.plan;
   }
   async function source(name = "archivo.txt", bytes = Buffer.from("contenido 😀\n")) { const path = join(location, "exports", name); await writeFile(path, bytes, { mode: 0o600 }); return { path: `exports/${name}` }; }
