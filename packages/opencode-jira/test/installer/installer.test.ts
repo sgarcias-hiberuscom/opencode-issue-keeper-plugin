@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { check, install, uninstall, type InstallerIO } from "../../src/installer/index.js";
 import { installerPaths, type InstallerPaths } from "../../src/installer/paths.js";
 import { atomicWrite, hash } from "../../src/installer/files.js";
@@ -13,7 +13,7 @@ import { withChangeStore } from "../../src/state/coordinator.js";
 import { statePaths } from "../../src/state/paths.js";
 import { planFixture, instant } from "../state-fixtures.js";
 import Database from "better-sqlite3";
-import { fork } from "node:child_process";
+import { fork, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { changeFixture } from "../change-fixtures.js";
@@ -83,6 +83,46 @@ async function snapshots() {
 }
 
 describe("[6.9][E00][IN-02] isolated global installer", () => {
+  it("[8.1][8.5][10.6] installs, executes, updates and removes the managed launcher", async () => {
+    await runInstall();
+    const first = (await prepare("local", paths.data)).installed;
+    expect(await readFile(paths.launcher, "utf8")).toBe(`#!/bin/sh\nexec node "${first}/dist/cli.js" "$@"\n`);
+    expect((await stat(paths.launcher)).mode & 0o777).toBe(0o755);
+    await writeFile(join(first, "dist/cli.js"), "#!/usr/bin/env node\nprocess.exit(process.argv.slice(2).join(' ') === 'check --global' ? 0 : 1);\n");
+    expect(spawnSync(paths.launcher, ["check", "--global"], { cwd: "/tmp" }).status).toBe(0);
+    const next = await candidate();
+    await expect(install("local", io, { paths, prepare, afterStep: async (step) => {
+      if (step === "instructions") throw new Error("interrupted");
+    } })).rejects.toThrow("interrupted");
+    await runInstall();
+    expect(await readFile(paths.launcher, "utf8")).toContain(next.installed);
+    await rm(paths.launcher);
+    expect(await check(io, paths)).toBe(1);
+    await runInstall();
+    await uninstall(io, paths);
+    await expect(stat(paths.launcher)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("[8.1][8.5] refuses a foreign launcher and preserves a modified managed launcher", async () => {
+    await mkdir(dirname(paths.launcher), { recursive: true });
+    await writeFile(paths.launcher, "foreign");
+    await expect(runInstall()).rejects.toThrow("Existe otro issuekeeper-jira");
+    expect(io.accept).not.toHaveBeenCalled();
+    expect(await readFile(paths.launcher, "utf8")).toBe("foreign");
+    await rm(paths.launcher);
+    await runInstall();
+    await writeFile(paths.launcher, "modified");
+    await expect(runInstall()).rejects.toThrow("Existe otro issuekeeper-jira");
+    await uninstall(io, paths);
+    expect(await readFile(paths.launcher, "utf8")).toBe("modified");
+    expect(io.print).toHaveBeenCalledWith("Lanzador modificado; se conserva.");
+  });
+
+  it("[8.1] refuses a package path that cannot be quoted safely in a launcher", async () => {
+    prepare.mockResolvedValue({ installed: join(paths.data, 'unsafe"path'), version: "1.0.0" });
+    await expect(runInstall()).rejects.toThrow("Ruta de instalación no apta para el lanzador");
+    expect(io.accept).not.toHaveBeenCalled();
+  });
   it("installs the exact empty base, keeps a private manifest and is idempotent", async () => {
     await runInstall();
     const text = await readFile(configPath(), "utf8");

@@ -13,6 +13,7 @@ export function installerPaths(env = process.env) {
     instructions: join(config, "opencode/instructions/jira.md"),
     example: join(config, "opencode/instructions/account.example.jsonc"),
     manifest: join(data, "issuekeeper/opencode-jira/install-manifest.json"),
+    launcher: join(home, ".local/bin/issuekeeper-jira"),
   };
 }
 export type InstallerPaths = ReturnType<typeof installerPaths>;

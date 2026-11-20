@@ -18,9 +18,9 @@ export async function safeAncestors(path: string): Promise<void> {
     if (stat?.isSymbolicLink() || stat && part !== path && !stat.isDirectory()) throw new Error("Ruta de instalación no segura; no se admiten enlaces simbólicos.");
   }
 }
-export async function privateDirectory(path: string): Promise<void> {
+export async function privateDirectory(path: string, mode = 0o700): Promise<void> {
   await safeAncestors(path);
-  await mkdir(path, { recursive: true, mode: 0o700 });
+  await mkdir(path, { recursive: true, mode });
   const stat = await lstat(path);
   if (!stat.isDirectory() || process.platform !== "win32" && (stat.uid !== process.getuid?.() || (stat.mode & 0o022) !== 0)) throw new Error("Directorio de instalación sin propiedad o permisos seguros.");
 }
@@ -37,10 +37,10 @@ export async function readOptional(path: string): Promise<string | undefined> {
     throw error;
   } finally { await file?.close(); }
 }
-export async function atomicWrite(path: string, content: string, expected: string | undefined, backupDir?: string): Promise<void> {
-  await privateDirectory(dirname(path));
+export async function atomicWrite(path: string, content: string, expected: string | undefined, backupDir?: string, executable = false): Promise<void> {
+  await privateDirectory(dirname(path), executable ? 0o755 : 0o700);
   if (await readOptional(path) !== expected) throw new Error("El archivo cambió durante la operación; no se ha sobrescrito.");
-  if (expected === content) return;
+  if (expected === content && (!executable || ((await lstat(path)).mode & 0o7777) === 0o755)) return;
   if (backupDir && expected !== undefined) {
     await privateDirectory(backupDir);
     await writeFile(join(backupDir, `${randomUUID()}.backup`), expected, { flag: "wx", mode: 0o600 });
@@ -48,7 +48,7 @@ export async function atomicWrite(path: string, content: string, expected: strin
   const temporary = join(dirname(path), `.issuekeeper-${randomUUID()}.tmp`);
   try {
     const file = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-    try { await file.writeFile(content); await file.sync(); }
+    try { await file.writeFile(content); if (executable) await file.chmod(0o755); await file.sync(); }
     finally { await file.close(); }
     if (await readOptional(path) !== expected) throw new Error("Edición concurrente detectada; repita la operación.");
     await rename(temporary, path);

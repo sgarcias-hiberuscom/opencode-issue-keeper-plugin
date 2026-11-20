@@ -1,6 +1,6 @@
 {
   "name": "@issuekeeper/opencode-jira",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "private": true,
   "license": "UNLICENSED",
   "description": "Plugin de OpenCode para leer, buscar, descargar y actualizar tickets de Jira (Platform y JSM) con escritura protegida por propuesta revisable.",

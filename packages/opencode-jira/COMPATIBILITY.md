@@ -13,6 +13,9 @@ combinación se declara soportada pero su evidencia se registra al completar la 
 | Windows, macOS | ✘ | No soportado. |
 | Almacenamiento en red (NFS) | ✘ | No soportado: el almacén SQLite exige bloqueos locales de inode. |
 
+En `1.0.0-rc.2`, las escrituras y cargas requieren un navegador gráfico local accesible
+desde la sesión de OpenCode. La lectura no requiere navegador.
+
 ## Runtime del CLI e instalador (Node)
 
 | Versión | Soportado | Estado |

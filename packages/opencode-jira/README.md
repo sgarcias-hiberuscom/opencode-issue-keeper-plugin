@@ -25,7 +25,7 @@ npm --prefix packages/opencode-jira run install:global
 Desde un tarball ya construido:
 
 ```bash
-npm exec --legacy-peer-deps --package=/ruta/issuekeeper-opencode-jira-0.2.0.tgz -- issuekeeper-jira install --global --source /ruta/issuekeeper-opencode-jira-0.2.0.tgz
+npm exec --legacy-peer-deps --package=/ruta/issuekeeper-opencode-jira-1.0.0-rc.2.tgz -- issuekeeper-jira install --global --source /ruta/issuekeeper-opencode-jira-1.0.0-rc.2.tgz
 ```
 
 El instalador muestra el plan y requiere aceptación en una terminal interactiva.
@@ -38,11 +38,10 @@ issuekeeper-jira check --global
 issuekeeper-jira uninstall --global
 ```
 
-Si se ejecutó desde el repositorio, usar `node packages/opencode-jira/dist/cli.js`
-en lugar del nombre del binario. No se usa `sudo`, `npm install -g`, ni postinstall.
-No se añade el binario al PATH del sistema: para un tarball, volver a usar
-`npm exec --legacy-peer-deps --package=/ruta/paquete.tgz -- issuekeeper-jira check --global`
-o el mismo prefijo con `uninstall --global`.
+El lanzador se instala en `~/.local/bin/issuekeeper-jira`. Si esa carpeta no aparece
+en el `PATH` al abrir una sesión nueva de login, añádala al `PATH` o invoque el
+lanzador por su ruta completa. El instalador no modifica archivos de inicio del shell.
+No se usa `sudo`, `npm install -g`, ni postinstall.
 
 ### Archivos administrados
 
@@ -54,6 +53,7 @@ o el mismo prefijo con `uninstall --global`.
 - `instructions/jira.md`, una referencia efectiva en `instructions` y un ejemplo
   **inactivo** `account.example.jsonc`. El ejemplo no se registra como instrucciones.
 - Manifiesto y respaldos privados; sin perfiles ni secretos en el manifiesto.
+- Lanzador `~/.local/bin/issuekeeper-jira`, vinculado a la copia activa.
 - Estado global privado en `runtime/`, fuera de `copies/` y de los proyectos.
 
 Conserva comentarios JSONC, cuentas, opciones ajenas y orden de permisos.
