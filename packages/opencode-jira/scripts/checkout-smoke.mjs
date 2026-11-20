@@ -20,7 +20,7 @@ try {
   const env = { PATH: process.env.PATH, HOME: join(scratch, "home"), XDG_CONFIG_HOME: join(scratch, "config"), XDG_DATA_HOME: join(scratch, "data"), npm_config_cache: cache, npm_config_update_notifier: "false" };
   const run = (args) => execFileSync("npm", args, { cwd: pkg, env, stdio: "pipe", timeout: 180000, maxBuffer: 8 * 1024 * 1024 });
   run(["ci", "--ignore-scripts", "--offline", "--no-audit", "--no-fund"]);
-  run(["run", "typecheck"]); run(["run", "test:mock"]); run(["run", "build"]);
+  run(["run", "typecheck"]); run(["run", "build"]); run(["run", "test:mock"]);
   const report = JSON.parse(await readFile(join(pkg, "reports/mock/results.json"), "utf8"));
   assert.equal(report.success, true); assert.equal(report.numFailedTests, 0);
   const skipped = report.testResults.flatMap((suite) => suite.assertionResults.filter((test) => test.status === "pending" || test.status === "skipped").map((test) => ({ file: suite.name, name: test.fullName })));
