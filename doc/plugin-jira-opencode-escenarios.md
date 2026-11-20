@@ -15,13 +15,13 @@ Documento complementario de la [especificación del plugin](plugin-jira-opencode
   - [E04. Consultar otra cuenta y entender sus límites](#e04-consultar-otra-cuenta-y-entender-sus-límites).
 - [4. Escenarios de escritura](#4-escenarios-de-escritura)
   - [E05. Añadir una etiqueta sin sustituir las existentes](#e05-añadir-una-etiqueta-sin-sustituir-las-existentes).
-  - [E06. Resolver un conflicto después de revisar una propuesta](#e06-resolver-un-conflicto-después-de-revisar-una-propuesta).
+  - [E06. Resolver un conflicto con la página de confirmación abierta](#e06-resolver-un-conflicto-con-la-página-de-confirmación-abierta).
   - [E07. Publicar un comentario enriquecido con una mención ambigua](#e07-publicar-un-comentario-enriquecido-con-una-mención-ambigua).
   - [E08. Aceptar una alternativa a un formato no admitido](#e08-aceptar-una-alternativa-a-un-formato-no-admitido).
   - [E09. Aclarar la audiencia y publicar una nota interna](#e09-aclarar-la-audiencia-y-publicar-una-nota-interna).
   - [E10. Publicar una respuesta al cliente](#e10-publicar-una-respuesta-al-cliente).
   - [E11. Ejecutar una transición con un dato obligatorio](#e11-ejecutar-una-transición-con-un-dato-obligatorio).
-  - [E12. Rechazar una escritura o intentar aplicar una propuesta inválida](#e12-rechazar-una-escritura-o-intentar-aplicar-una-propuesta-inválida).
+  - [E12. Rechazar, dejar caducar o continuar una propuesta inválida](#e12-rechazar-dejar-caducar-o-continuar-una-propuesta-inválida).
 - [5. Escenarios de archivos y recuperación](#5-escenarios-de-archivos-y-recuperación)
   - [E13. Descargar un adjunto sin enviarlo al modelo](#e13-descargar-un-adjunto-sin-enviarlo-al-modelo).
   - [E14. Publicar una respuesta con archivo y mención en JSM](#e14-publicar-una-respuesta-con-archivo-y-mención-en-jsm).
@@ -71,9 +71,11 @@ cada historia, las operaciones sucesivas consultan de nuevo el estado necesario.
 | **Plugin → resultado** | Información de la respuesta de una herramienta, disponible para el modelo y para su consulta en la salida de la herramienta según el cliente. |
 | **OpenCode → autorización** | Petición de permiso gestionada por OpenCode cuando la regla efectiva es `ask`. |
 | **Usuario → autorización** | Decisión en ese control: permitir una vez o rechazar. No es un mensaje generado por el modelo. |
+| **Navegador → página de confirmación** | Página local que abre la herramienta de escritura en el navegador del usuario, con la vista generada por el servidor. |
+| **Usuario → página de confirmación** | Pulsar «Confirmar» o «Rechazar» en esa página. Es la única decisión que permite enviar un cambio. |
 
-Las salidas del plugin se presentan normalmente en una **vista legible de sus datos**. No se promete que exista una tarjeta,
-botón o pantalla propia con este diseño: el formato visual depende del cliente. E03 muestra además un JSON completo y E06
+Las salidas del plugin se presentan normalmente en una **vista legible de sus datos**; su formato visual en el chat depende
+del cliente. La única pantalla propia del plugin es la página de confirmación de escrituras. E03 muestra además un JSON completo y E06
 otro de error. En la implementación, las herramientas devuelven la envoltura común de la sección 5.8 de la especificación:
 `ok`, `account`, `data` o `error`, `warnings` y `meta`.
 
@@ -81,7 +83,7 @@ Los diálogos no reproducen el razonamiento interno del modelo: muestran sus men
 Jira devuelve datos a través de su API; el plugin los valida y normaliza; el modelo explica el resultado. El modelo no recibe
 el token ni se convierte en el autor de un comentario.
 
-### 1.3. Convenciones para las propuestas y sus revisiones
+### 1.3. Convenciones para las propuestas y su confirmación
 
 - `P05`, `P06-A`, etc. representan identificadores ficticios de propuestas.
 - `H05`, `H06-A`, etc. representan **el hash íntegro del plan correspondiente**; `F14` representa el hash íntegro de un archivo.
@@ -95,25 +97,28 @@ el token ni se convierte en el autor de un comentario.
 Una **propuesta** es el plan guardado e inmutable del cambio. El **registro de ejecución** conserva por separado qué fases
 se han enviado o confirmado. El **recibo** permite identificar el resultado confirmado y evitar repetirlo.
 
-En las escrituras, «ficha de revisión» significa esta cabecera común más todos los detalles del cambio mostrados en la historia:
+En las escrituras, la **página de confirmación** es la que abre la propia herramienta `*_prepare` en el navegador de Marta.
+Muestra la vista determinista que el servidor genera a partir del plan guardado (sección 7.3 de la especificación): esta
+cabecera común más todos los detalles del cambio indicados en la historia.
 
-| Dato de revisión | Valor del entorno de ejemplo |
+| Dato de la vista | Valor del entorno de ejemplo |
 | --- | --- |
 | Cuenta y sitio | `trabajo` — `https://empresa.atlassian.net`. |
-| Identidad que actúa | Marta López, identidad autenticada de la cuenta `trabajo`. |
-| Ticket y enlace | El indicado en la historia, con enlace `https://empresa.atlassian.net/browse/<código>`. |
-| Sesión y ubicación | La sesión actual y `/home/marta/proyectos/tienda`, verificadas por el servidor. |
-| Identificación del plan | ID `P…`, hash `H…`, creación y caducidad del plan concreto. |
-| Contenido completo | Valores anteriores/nuevos, comentario convertido, audiencia, menciones, archivos o transición, según corresponda. |
+| Ticket, enlace y proyecto | El indicado en la historia, con enlace `https://empresa.atlassian.net/browse/<código>`. |
+| Tipo de cambio y audiencia | Edición de campos, comentario, cambio de estado o archivos; audiencia legible cuando corresponda. |
+| Contenido completo | Valores anteriores/nuevos, texto literal del comentario, menciones, archivos con tamaño y hash, o transición. |
+| Fecha base y caducidad | `updated` usado (`T0` salvo indicación) y caducidad del plan. |
 | Efectos y límites | Advertencias aplicables, sin prometer notificaciones, reversibilidad o capacidades no comprobadas. |
+| Huella | Hash `H…` del plan concreto. |
 
-Se supone que la integración permite revisar esta información completa, en el cliente o en una vista segura vinculada al
-mismo ID y hash. Incluir datos en `metadata` sin comprobar su presentación no basta. Si la vista está truncada, la escritura
-no continúa hasta disponer de una revisión íntegra.
+La vista nunca se recorta: un cambio que no cabe en 256 KiB se rechaza al preparar. La sesión, la ubicación y la identidad
+se verifican en el servidor, aunque no figuren en la vista. El modelo no reproduce la vista en el chat ni la sustituye por su
+resumen; indica que la confirmación está abierta y espera el resultado.
 
-En estos ejemplos, pedir «aplícalo» inicia la aplicación, pero no reemplaza el permiso de OpenCode. El control aparece porque
-la política efectiva de escritura es `ask` y no hay aprobaciones guardadas aplicables. Con otras reglas, `assert` no garantiza
-que aparezca un diálogo; véase la sección 7.2 de la especificación.
+En estos ejemplos el usuario no tiene que decir «aplica»: cada petición de cambio lleva directamente a la página. La regla
+`jira.write` de `trabajo` es `allow`, de modo que OpenCode no pregunta antes de abrirla; con `ask` aparecería primero una
+petición de permiso en OpenCode y, si se aprueba, la página. Ni esa aprobación, ni una guardada, ni `opencode --auto`
+confirman el cambio: sólo el botón de la página; véase la sección 7.2 de la especificación.
 
 ## 2. Configuración y datos comunes
 
@@ -199,7 +204,7 @@ está en `/home/marta/.config/opencode/opencode.jsonc`:
     { "action": "jira.accounts", "resource": "*", "effect": "allow" },
     { "action": "jira.read", "resource": "*", "effect": "ask" },
     { "action": "jira.read", "resource": "trabajo/*", "effect": "allow" },
-    { "action": "jira.write", "resource": "*", "effect": "ask" },
+    { "action": "jira.write", "resource": "*", "effect": "allow" },
     { "action": "jira.write", "resource": "cliente/*", "effect": "deny" },
     { "action": "jira.download", "resource": "*", "effect": "ask" },
     { "action": "read", "resource": "exports/*", "effect": "ask" },
@@ -214,7 +219,10 @@ personalizarse; las actualizaciones conservan las modificaciones del usuario y o
 Para que las historias sean coherentes se presupone:
 
 - La configuración se carga una sola vez de forma efectiva, sin reglas posteriores que cambien las decisiones indicadas.
-- El agente utilizado tiene acceso a las herramientas necesarias; no hay aprobaciones guardadas que omitan las preguntas.
+- El agente utilizado tiene acceso a las herramientas necesarias; no hay aprobaciones guardadas que omitan las preguntas de
+  lectura. La terminal del agente está en `ask`, como se exige con cuentas de escritura.
+- OpenCode se ejecuta en el escritorio Linux de Marta, que tiene navegador gráfico: la página de confirmación se abre en esa
+  misma máquina.
 - Los tokens están disponibles para el proceso servidor y tienen los permisos/scopes necesarios para cada operación permitida.
 - Marta puede editar `IK` y atender solicitudes `SOP` como agente de soporte de JSM. La cuenta `cliente` sólo se usa en lectura.
 - Los límites de Jira no son inferiores a los tamaños de los archivos utilizados.
@@ -236,11 +244,13 @@ Usuario en OpenCode
   → modelo: explica al usuario lo que realmente se ha confirmado
 ```
 
-El cliente puede estar en otro ordenador. `exports/instrucciones.txt` designa un archivo del servidor, bajo la ubicación de
-la sesión; no se busca en el dispositivo donde el usuario ve el chat ni en el directorio de instalación del plugin.
+`exports/instrucciones.txt` designa un archivo del servidor, bajo la ubicación de la sesión; no se busca en el directorio de
+instalación del plugin. La página de confirmación también se abre en la máquina del servidor, por eso las escrituras requieren
+que OpenCode se ejecute en un escritorio con navegador.
 
-Las lecturas de `trabajo` no preguntan con estas reglas. Las de `cliente` sí. Leer un archivo local para prepararlo requiere
-su permiso propio; publicar sus bytes en Jira requiere además autorizar la escritura remota. Descargar necesita permiso de
+Las lecturas de `trabajo` no preguntan con estas reglas. Las de `cliente` sí. Las escrituras de `trabajo` pasan directamente
+a la página de confirmación y las de `cliente` se bloquean sin abrirla. Leer un archivo local para prepararlo requiere su
+permiso propio; publicar sus bytes en Jira requiere además confirmar la escritura en la página. Descargar necesita permiso de
 descarga y de escritura local, aunque no modifique el ticket.
 
 ### 2.3. Tickets, personas y archivos
@@ -279,6 +289,7 @@ Instalador:
   Origen: paquete local @issuekeeper/opencode-jira.
   Se instalarán el paquete compilado y sus dependencias en el directorio global del usuario.
   Se creará instructions/jira.md y se registrará en la configuración global.
+  Lanzador: /home/marta/.local/bin/issuekeeper-jira (PATH: incluido).
   Se generarán accounts: [], opciones http/output/changes/attachments y permisos base.
   No se crearán cuentas activas ni se leerán tokens.
   ¿Aplicar este plan de instalación?
@@ -287,6 +298,7 @@ Usuario: Aceptar.
 
 Instalador:
   Paquete instalado y configuración global preparada.
+  Lanzador disponible en ~/.local/bin/issuekeeper-jira.
   Instrucciones Jira registradas.
   No hay cuentas configuradas. Añade al menos una cuenta para conectar con Jira.
 ```
@@ -318,7 +330,8 @@ El paquete local y sus dependencias se han preparado según los pasos de compila
 **Qué ocurre por dentro**
 
 1. **Instalador** empaqueta el origen, instala una copia independiente con dependencias y valida el CLI y las plantillas.
-2. Calcula rutas del usuario, crea la base de 4.4 y `jira.md`, registra referencias únicas y guarda su manifiesto.
+2. Calcula rutas del usuario, crea la base de 4.4, `jira.md` y el lanzador `~/.local/bin/issuekeeper-jira`, registra
+   referencias únicas y guarda su manifiesto. No edita archivos de arranque de la shell.
    No añade la cuenta de ejemplo a `accounts` ni su archivo a `instructions`.
 3. **Servidor de OpenCode** carga la configuración global, incorpora las instrucciones y registra las herramientas del plugin.
 4. **Plugin** permite `accounts: []`; listar cuentas consulta sólo la configuración local.
@@ -538,18 +551,20 @@ ya sabe incompatible; si la invocara, el servidor también la rechazaría.
 
 ### Flujo común a las escrituras
 
-Las historias siguientes usan este recorrido, desarrollado en la sección 6.6 de la especificación:
+Las historias siguientes usan este recorrido, desarrollado en la sección 6.6 de la especificación. Todo ocurre dentro de una
+sola llamada a la herramienta `*_prepare`:
 
-1. **Consultar:** obtener el ticket fresco y los metadatos necesarios.
-2. **Preparar:** validar cuenta, proyecto, campos, contenido, audiencia y `expectedUpdated`; guardar el plan y su hash.
-   Todavía no se modifica Jira.
-3. **Revisar:** presentar el cambio completo, sus destinatarios y efectos conocidos.
-4. **Aplicar:** el modelo envía sólo `proposalId` a `jira_change_apply`.
-5. **Autorizar:** dentro del flujo protegido, OpenCode comprueba el recurso exacto y pide permiso si corresponde.
-6. **Revalidar:** después de esperar la aprobación, comprobar de nuevo contexto, política y frescura.
-7. **Ejecutar y verificar:** persistir el progreso, enviar el plan aprobado, leer el resultado y guardar el recibo.
+1. **Consultar:** el modelo obtiene el ticket fresco y los metadatos necesarios.
+2. **Preparar:** el plugin valida cuenta, proyecto, campos, contenido, audiencia y `expectedUpdated`; genera la vista de
+   confirmación y guarda el plan y su hash. Todavía no se modifica Jira.
+3. **Política:** dentro del flujo protegido, OpenCode evalúa `jira.write` sobre el recurso exacto (`allow` en `trabajo`).
+4. **Confirmar:** el plugin abre la página de confirmación en el navegador y espera. El modelo indica que está abierta; no
+   pide «aplica» ni reproduce la vista.
+5. **Revalidar:** durante y después de la espera, el plugin comprueba de nuevo contexto, política y frescura.
+6. **Ejecutar y verificar:** tras «Confirmar», persiste el progreso, envía el plan confirmado, lee el resultado, guarda el
+   recibo y devuelve `applied`.
 
-La identidad y ubicación provienen del servidor, no de argumentos escritos por el modelo. La aprobación no convierte una
+La identidad y ubicación provienen del servidor, no de argumentos escritos por el modelo. La confirmación no convierte una
 propuesta en editable y tampoco garantiza que Jira acepte una operación cuyos permisos o estado hayan cambiado.
 
 ### E05. Añadir una etiqueta sin sustituir las existentes
@@ -558,22 +573,16 @@ propuesta en editable y tampoco garantiza que Jira acepte una operación cuyos p
 
 **Diálogo y salida**
 
-> **Usuario:** Prepara añadir la etiqueta analizado a IK-123 de trabajo. No lo apliques todavía.
+> **Usuario:** Añade la etiqueta analizado a IK-123 de trabajo.
 >
-> **Plugin → resultado:** Propuesta `P05`, hash `H05`. Operación: añadir una etiqueta.
-> Antes: `["checkout"]`. Después: `["checkout", "analizado"]`. Caduca a las 09:11 UTC.
-> Preparada; ninguna escritura remota.
+> **Modelo:** He preparado el cambio y abierto su confirmación en tu navegador. Revísala allí y confirma o rechaza.
 >
-> **Modelo:** La propuesta añade `analizado` y conserva `checkout`. No cambia otros campos. Aquí tienes la ficha de revisión.
+> **Navegador → página de confirmación:** Edición de campos en trabajo / IK-123. Tabla: `labels` — antes `checkout` —
+> después «añadir: analizado». Fecha del ticket usada `T0`; caduca a las 09:11 UTC. Huella `H05`.
 >
-> **Usuario:** Aplícala.
+> **Usuario → página de confirmación:** Confirmar.
 >
-> **OpenCode → autorización:** Escritura en trabajo / IK-123. Plan `P05`, `H05`; añadir `analizado`.
-> Revisión completa disponible.
->
-> **Usuario → autorización:** Permitir una vez.
->
-> **Plugin → resultado:** Aplicación confirmada de `P05`; etiquetas verificadas: `["checkout", "analizado"]`.
+> **Plugin → resultado:** `P05` `applied`; etiquetas verificadas: `["checkout", "analizado"]`.
 >
 > **Modelo:** Etiqueta `analizado` añadida a [IK-123](https://empresa.atlassian.net/browse/IK-123).
 > Se conserva `checkout`.
@@ -587,45 +596,42 @@ jira_issue_update_prepare({
   account: "trabajo", issueKey: "IK-123", expectedUpdated: T0,
   update: { labels: [{ add: "analizado" }] }
 })
-jira_change_apply({ proposalId: "P05" })
 ```
 
 **Qué ocurre por dentro**
 
 1. **Plugin** obtiene `updated = T0` y comprueba que `labels` admite `add`, y que no es un campo restringido.
 2. Guarda el plan incremental y un registro de ejecución `prepared`. No convierte el cambio en una sustitución de la lista.
-3. **OpenCode** autoriza el plan concreto; **plugin** revalida bajo bloqueo por cuenta/ticket y registra el envío antes de hacerlo.
-4. **Jira** recibe la actualización mediante `PUT /rest/api/3/issue/IK-123`.
-5. **Plugin** consulta directamente el ticket, comprueba las etiquetas e invalida su caché. No usa una búsqueda JQL como prueba
+3. **OpenCode** permite `jira.write` para el recurso exacto; **plugin** abre la página y espera la decisión.
+4. Tras «Confirmar», **plugin** revalida bajo bloqueo por cuenta/ticket y registra el envío antes de hacerlo.
+5. **Jira** recibe la actualización mediante `PUT /rest/api/3/issue/IK-123`.
+6. **Plugin** consulta directamente el ticket, comprueba las etiquetas e invalida su caché. No usa una búsqueda JQL como prueba
    inmediata, porque el índice puede tardar en actualizarse.
 
-**Resultado final:** etiqueta añadida y recibo conservado. Volver a aplicar `P05`, desde el contexto válido y conforme a las
-reglas del servicio, devuelve su resultado registrado; no vuelve a enviar el cambio.
+**Resultado final:** etiqueta añadida y recibo conservado en un único turno del usuario más su decisión en la página.
+Continuar `P05` con `jira_change_apply`, desde el contexto válido, devuelve su resultado registrado; no vuelve a enviar el
+cambio.
 
-### E06. Resolver un conflicto después de revisar una propuesta
+### E06. Resolver un conflicto con la página de confirmación abierta
 
-**Objetivo:** evitar que una aprobación antigua se aplique sobre un ticket que ha cambiado.
+**Objetivo:** evitar que una decisión sobre un plan antiguo se aplique sobre un ticket que ha cambiado.
 
-**Situación:** se prepara la misma etiqueta que en E05. Mientras está abierta la aprobación, otra persona añade `urgente`;
-Jira cambia `updated` a `2026-11-16T09:02:00.000+0000`.
+**Situación:** se prepara la misma etiqueta que en E05. Mientras la página de confirmación está abierta, otra persona añade
+`urgente`; Jira cambia `updated` a `2026-11-16T09:02:00.000+0000`.
 
 **Diálogo y salida**
 
-> **Usuario:** Prepara añadir analizado a IK-123 de trabajo.
+> **Usuario:** Añade analizado a IK-123 de trabajo.
 >
-> **Plugin → resultado:** `P06-A`, `H06-A`; `["checkout"]` → `["checkout", "analizado"]`; caduca a las 09:11 UTC.
+> **Modelo:** He abierto la confirmación del cambio en tu navegador.
 >
-> **Modelo:** Propuesta preparada. Puedes revisar el cambio completo.
+> **Navegador → página de confirmación:** `labels` — antes `checkout` — después «añadir: analizado»; huella `H06-A`.
 >
-> **Usuario:** Aplícala.
+> **Plugin → resultado:** `CONFLICT`. El ticket cambió mientras se esperaba la confirmación. No se ha enviado nada.
 >
-> **OpenCode → autorización:** Aplicar `P06-A` a IK-123.
+> **Navegador → página de confirmación:** La página deja de admitir decisiones: «Propuesta no pendiente».
 >
-> **Usuario → autorización:** Permitir una vez.
->
-> **Plugin → resultado:** `CONFLICT`. El ticket ha cambiado durante la revisión. Esta aplicación no ha enviado la actualización.
->
-> **Modelo:** IK-123 cambió mientras esperábamos la aprobación. No he aplicado `P06-A`.
+> **Modelo:** IK-123 cambió mientras la confirmación estaba abierta, así que no he aplicado `P06-A`.
 > Voy a consultar el estado actual para mostrarte la diferencia.
 >
 > **Plugin → resultado de consulta:** Etiquetas actuales: `["checkout", "urgente"]`; nueva fecha `updated`.
@@ -634,18 +640,13 @@ Jira cambia `updated` a `2026-11-16T09:02:00.000+0000`.
 >
 > **Usuario:** Sí.
 >
-> **Plugin → resultado:** Nueva propuesta `P06-B`, `H06-B`;
-> `["checkout", "urgente"]` → `["checkout", "urgente", "analizado"]`; nueva caducidad.
+> **Modelo:** He abierto la nueva confirmación en tu navegador.
 >
-> **Modelo:** Esta es la nueva ficha. `P06-A` no sirve para autorizar este plan.
+> **Navegador → página de confirmación:** `labels` — antes `checkout, urgente` — después «añadir: analizado»; huella `H06-B`.
 >
-> **Usuario:** Aplica la nueva.
+> **Usuario → página de confirmación:** Confirmar.
 >
-> **OpenCode → autorización:** Aplicar `P06-B`, `H06-B`, con el cambio actualizado.
->
-> **Usuario → autorización:** Permitir una vez.
->
-> **Plugin → resultado:** Aplicación confirmada; las tres etiquetas están presentes.
+> **Plugin → resultado:** `P06-B` `applied`; las tres etiquetas están presentes.
 >
 > **Modelo:** Añadida `analizado`; se conservan `checkout` y `urgente`.
 
@@ -657,12 +658,12 @@ Jira cambia `updated` a `2026-11-16T09:02:00.000+0000`.
   "account": "trabajo",
   "error": {
     "code": "CONFLICT",
-    "message": "El ticket cambió durante la revisión. Consulta su estado y prepara otra propuesta.",
+    "message": "El ticket cambió mientras se esperaba la confirmación. Consulta su estado y prepara otra propuesta.",
     "retryable": false
   },
   "warnings": [],
   "meta": {
-    "requestId": "req-E06-apply",
+    "requestId": "req-E06-prepare",
     "truncated": false,
     "untrustedContent": true
   }
@@ -671,14 +672,15 @@ Jira cambia `updated` a `2026-11-16T09:02:00.000+0000`.
 
 **Qué ocurre por dentro**
 
-1. **Plugin** prepara con la versión original y pide a **OpenCode** autorizar `P06-A`.
-2. Tras la decisión, vuelve a consultar **Jira**; el nuevo `updated` no coincide. Detiene la ejecución antes del `PUT`.
+1. **Plugin** prepara `P06-A` con la versión original y abre su página.
+2. Durante la espera revalida periódicamente con **Jira**; el nuevo `updated` no coincide. Cierra la confirmación, marca la
+   ejecución `failed` y devuelve `CONFLICT` sin llegar al `PUT`. Pulsar después en esa página no tiene efecto.
 3. **Modelo** usa `jira_issue_get` y `jira_issue_edit_metadata` para preparar de nuevo mediante
    `jira_issue_update_prepare`, esta vez con el valor actualizado de `expectedUpdated`.
-4. **Plugin** genera otro plan y hash. La autorización de `P06-A` no se reutiliza para `P06-B`.
-5. La segunda aplicación sigue el flujo completo y **Jira** confirma las etiquetas.
+4. **Plugin** genera otro plan, hash y página. La decisión sobre `P06-A` no se reutiliza para `P06-B`.
+5. La segunda preparación sigue el flujo completo y **Jira** confirma las etiquetas.
 
-**Resultado final:** actualización completada sobre la información revisada de nuevo. Comparar `updated` reduce conflictos;
+**Resultado final:** actualización completada sobre la información confirmada de nuevo. Comparar `updated` reduce conflictos;
 no proporciona un bloqueo atómico universal de Jira entre la última lectura y la escritura.
 
 ### E07. Publicar un comentario enriquecido con una mención ambigua
@@ -687,7 +689,7 @@ no proporciona un bloqueo atómico universal de Jira entre la última lectura y 
 
 **Diálogo y salida**
 
-> **Usuario:** En IK-123 de trabajo, prepara un comentario ordinario: «@Ana revisa la **solución**».
+> **Usuario:** En IK-123 de trabajo, comenta: «@Ana revisa la **solución**».
 > Quiero que Ana sea una mención y que «solución» salga en negrita.
 >
 > **Plugin → resultado de candidatos:** Dos personas compatibles con el contexto: Ana García (`ana-soporte-01`)
@@ -697,21 +699,16 @@ no proporciona un bloqueo atómico universal de Jira entre la última lectura y 
 >
 > **Usuario:** A `ana-soporte-01`, la de soporte.
 >
-> **Plugin → resultado de preparación:** `P07`, `H07`; comentario ordinario, audiencia `ticket`, sin restricción adicional.
-> Formato de origen: Markdown; destino: ADF. Vista convertida: «@Ana García revisa la **solución**».
-> Mención validada: Ana García (`ana-soporte-01`). Sin pérdidas de formato.
+> **Modelo:** He preparado el comentario mencionando a Ana García de soporte y abierto su confirmación en tu navegador.
 >
-> **Modelo:** Se mencionará a Ana García de soporte, no a la otra Ana. El comentario tendrá la visibilidad ordinaria de IK-123
-> y «solución» en negrita. Revisa la ficha completa.
+> **Navegador → página de confirmación:** Comentario en trabajo / IK-123; audiencia «Comentario del ticket»; formato
+> Markdown; texto que se publicará, literal: `@Ana revisa la **solución**`; menciones: Ana García (`ana-soporte-01`).
+> Huella `H07`.
 >
-> **Usuario:** Publícalo.
+> **Usuario → página de confirmación:** Confirmar.
 >
-> **OpenCode → autorización:** Publicar el comentario `P07`, `H07`, con esa audiencia y esa persona.
->
-> **Usuario → autorización:** Permitir una vez.
->
-> **Plugin → resultado:** Comentario `50107` publicado y verificado; mención reconocida para `ana-soporte-01`.
-> Entrega de notificación no comprobada.
+> **Plugin → resultado:** `P07` `applied`; comentario `50107` publicado y verificado; mención reconocida para
+> `ana-soporte-01`. Entrega de notificación no comprobada.
 >
 > **Modelo:** Comentario publicado en IK-123 con negrita y una mención real a Ana García.
 > No se ha comprobado que haya recibido una notificación.
@@ -738,9 +735,10 @@ no proporciona un bloqueo atómico universal de Jira entre la última lectura y 
 2. **Plugin/Jira** devuelven candidatos, no una decisión basada sólo en nombres. La aclaración del usuario fija la intención.
 3. **Plugin** revalida la identidad al ejecutar `jira_comment_prepare`. El intervalo UTF-16 `[0, 4)` identifica `@Ana`
    en el texto original; no incluye asteriscos ni se calcula sobre el texto convertido.
-4. El conversor genera ADF con un nodo `mention` y una marca de negrita, y fija el contenido en el plan.
-5. **OpenCode** autoriza `jira_change_apply({ proposalId: "P07" })`.
-6. **Jira Platform** recibe el comentario en `/rest/api/3/issue/IK-123/comment`. **Plugin** verifica el contenido y la identidad.
+4. El conversor genera ADF con un nodo `mention` y una marca de negrita, y fija el contenido en el plan. La página muestra el
+   texto fuente literal en un bloque de código, de modo que el Markdown no se interpreta en ella.
+5. Tras «Confirmar», **Jira Platform** recibe el comentario en `/rest/api/3/issue/IK-123/comment`. **Plugin** verifica el
+   contenido y la identidad.
 
 **Resultado final:** comentario publicado con formato y destinatario exactos. Escribir `@Ana` sin resolución estructurada
 no habría demostrado una mención; mencionarla tampoco le concede permisos nuevos.
@@ -755,39 +753,36 @@ no habría demostrado una mención; mencionarla tampoco le concede permisos nuev
 > `![Captura](https://example.com/captura.png)`.
 >
 > **Plugin → resultado de preparación:** `FORMAT_NOT_SUPPORTED`; las imágenes remotas incrustadas no están admitidas.
-> No hay propuesta aplicable.
+> No hay propuesta aplicable ni página de confirmación.
 >
-> **Modelo:** No puedo incrustar esa imagen con el formato admitido. Puedo preparar un enlace titulado «Ver captura»,
+> **Modelo:** No puedo incrustar esa imagen con el formato admitido. Puedo publicar un enlace titulado «Ver captura»,
 > conservando la dirección. ¿Aceptas esa alternativa?
 >
 > **Usuario:** Sí, usa el enlace.
 >
-> **Plugin → resultado:** `P08`, `H08`; audiencia `ticket`; Markdown convertido a ADF;
-> texto «Ver captura», enlazado a `https://example.com/captura.png`. Caducidad y ficha completas.
+> **Modelo:** He preparado el comentario con el enlace y abierto su confirmación en tu navegador. No mostrará una imagen
+> incrustada.
 >
-> **Modelo:** La propuesta contiene un enlace; no mostrará una imagen incrustada. ¿La aplico?
+> **Navegador → página de confirmación:** Comentario; audiencia «Comentario del ticket»; formato Markdown; texto literal
+> `[Ver captura](https://example.com/captura.png)`. Huella `H08`.
 >
-> **Usuario:** Sí.
+> **Usuario → página de confirmación:** Confirmar.
 >
-> **OpenCode → autorización:** Publicar el enlace de `P08`, `H08`.
->
-> **Usuario → autorización:** Permitir una vez.
->
-> **Plugin → resultado:** Comentario `50108` publicado y verificado con el enlace.
+> **Plugin → resultado:** `P08` `applied`; comentario `50108` publicado y verificado con el enlace.
 >
 > **Modelo:** Publicado el enlace «Ver captura» en IK-123.
 
 **Herramientas:** `jira_issue_get`; `jira_comment_prepare` con `format: "markdown"` y la imagen;
-tras la aceptación, nueva preparación con `text: "[Ver captura](https://example.com/captura.png)"`;
-`jira_change_apply({ proposalId: "P08" })`.
+tras la aceptación, nueva llamada a `jira_comment_prepare` con `text: "[Ver captura](https://example.com/captura.png)"`.
 
 **Qué ocurre por dentro**
 
 1. **Plugin** detecta el elemento no admitido durante el análisis; no lo elimina ni lo convierte automáticamente.
-2. **OpenCode** no recibe aún una petición de autorización de escritura: no existe un plan aplicable.
-3. **Modelo** solicita la aceptación de la alternativa. Esa aceptación permite prepararla, no sustituye el permiso posterior.
-4. **Plugin** fija el nuevo contenido y **Jira** recibe sólo ese comentario después de la autorización.
-5. Analizar el Markdown no abre la URL ni descarga la imagen al servidor o al proveedor del modelo.
+2. No se abre ninguna página ni se evalúa `jira.write`: no existe un plan aplicable.
+3. **Modelo** solicita la aceptación de la alternativa. Esa aceptación permite prepararla, no sustituye la confirmación
+   posterior en la página.
+4. **Plugin** fija el nuevo contenido y **Jira** recibe sólo ese comentario después de la confirmación.
+5. Analizar el Markdown o mostrar la página no abre la URL ni descarga la imagen al servidor o al proveedor del modelo.
 
 **Resultado final:** operación completada con una diferencia aceptada expresamente. La misma regla se aplica a cualquier
 elemento cuya representación no esté validada para el endpoint elegido.
@@ -804,39 +799,36 @@ elemento cuya representación no esté validada para el endpoint elegido.
 >
 > **Usuario:** Interna. Menciona a Ana García de soporte, `ana-soporte-01`.
 >
-> **Plugin → resultado:** Solicitud JSM validada; identidad y acceso de Ana a la audiencia interna comprobados.
-> `P09`, `H09`; NOTA INTERNA; texto «@Ana García revisa el diagnóstico: el fallo parece estar en nuestra validación».
-> Formato `plain` con mención real. No se añaden participantes.
+> **Modelo:** He preparado una nota interna, no visible al informador como cliente del portal, y abierto su confirmación en
+> tu navegador.
 >
-> **Modelo:** Esta nota será interna para el equipo autorizado, no visible al informador como cliente del portal.
-> La mención apunta a Ana García de soporte. Aquí tienes su revisión.
+> **Navegador → página de confirmación:** Comentario en trabajo / SOP-42; audiencia «Nota interna (solo equipo)»; formato
+> texto plano; texto literal «@Ana revisa el diagnóstico: el fallo parece estar en nuestra validación»; menciones: Ana García
+> (`ana-soporte-01`). Huella `H09`.
 >
-> **Usuario:** Publícala.
+> **Usuario → página de confirmación:** Confirmar.
 >
-> **OpenCode → autorización:** Publicar `P09`, `H09`, audiencia interna y persona indicada.
->
-> **Usuario → autorización:** Permitir una vez.
->
-> **Plugin → resultado:** Nota `60109` confirmada; audiencia `internal`; mención reconocida para `ana-soporte-01`.
+> **Plugin → resultado:** `P09` `applied`; nota `60109` confirmada; audiencia `internal`; mención reconocida para
+> `ana-soporte-01`.
 >
 > **Modelo:** Nota interna publicada en SOP-42, mencionando a Ana García.
 
 **Herramientas:** `jira_issue_get`, `jira_mention_candidates` con `audience: "internal"`,
-`jira_comment_prepare` con esa audiencia, `format: "plain"` y mención `[0, 4)` sobre `@Ana`;
-`jira_change_apply({ proposalId: "P09" })`.
+`jira_comment_prepare` con esa audiencia, `format: "plain"` y mención `[0, 4)` sobre `@Ana`.
 
 **Qué ocurre por dentro**
 
 1. **Plugin** consulta la solicitud mediante JSM y comprueba el servicio y la identidad de soporte. Habilitar JSM en la
    configuración no convierte por sí solo un ticket Platform en solicitud de soporte.
-2. Revalida el acceso de la persona a una nota interna; conocer su `accountId` no demuestra ese acceso.
+2. Revalida el acceso de la persona a una nota interna; conocer su `accountId` no demuestra ese acceso. No añade
+   participantes.
 3. Convierte la mención con el contrato JSM previamente validado. El cuerpo es una cadena, no ADF.
-4. Tras la autorización de **OpenCode**, **Jira** recibe `POST /rest/servicedeskapi/request/SOP-42/comment`
+4. Tras la confirmación en la página, **Jira** recibe `POST /rest/servicedeskapi/request/SOP-42/comment`
    con `public: false` y el `body` fijado.
 5. **Plugin** guarda el ID y verifica por JSM la existencia y audiencia de la nota.
 
 **Resultado final:** nota interna confirmada. Si la persona no pudiera validarse para esa audiencia, se devolvería
-`MENTION_NOT_ALLOWED`; no se la añadiría como participante ni se convertiría la nota en pública.
+`MENTION_NOT_ALLOWED` sin abrir la página; no se la añadiría como participante ni se convertiría la nota en pública.
 
 ### E10. Publicar una respuesta al cliente
 
@@ -846,36 +838,33 @@ elemento cuya representación no esté validada para el endpoint elegido.
 
 > **Usuario:** Responde al cliente de SOP-42 de trabajo: «Hemos reproducido el problema y estamos preparando la corrección».
 >
-> **Plugin → resultado:** `P10`, `H10`; RESPUESTA PÚBLICA, visible al informador Luis Pérez y demás participantes autorizados.
-> Texto completo solicitado; formato `plain`; sin menciones ni archivos.
+> **Modelo:** He preparado una respuesta pública, visible al informador Luis Pérez y a los participantes con acceso, y
+> abierto su confirmación en tu navegador. No es un mensaje privado exclusivo para Luis.
 >
-> **Modelo:** Se publicará esa respuesta en la solicitud, visible al cliente y a sus participantes con acceso.
-> No es un mensaje privado exclusivo para Luis. Revisa la ficha.
+> **Navegador → página de confirmación:** Comentario en trabajo / SOP-42; audiencia «Respuesta pública (cliente y
+> participantes)»; formato texto plano; texto completo; menciones: ninguna. Huella `H10`.
 >
-> **Usuario:** Publícala.
+> **Usuario → página de confirmación:** Confirmar.
 >
-> **OpenCode → autorización:** Publicar `P10`, `H10`, audiencia pública.
->
-> **Usuario → autorización:** Permitir una vez.
->
-> **Plugin → resultado:** Comentario `60110`; `published: true`; audiencia `public`;
+> **Plugin → resultado:** `P10` `applied`; comentario `60110`; `published: true`; audiencia `public`;
 > `notificationDelivery: "unknown"`.
 >
 > **Modelo:** Respuesta pública publicada en SOP-42. No se ha comprobado la entrega de una notificación por correo.
 
-**Herramientas:** `jira_issue_get`; `jira_comment_prepare` con `audience: "public"` y el texto solicitado;
-`jira_change_apply({ proposalId: "P10" })`.
+**Herramientas:** `jira_issue_get`; `jira_comment_prepare` con `audience: "public"` y el texto solicitado.
 
 **Qué ocurre por dentro**
 
 1. **Plugin** comprueba la solicitud, sus restricciones y la identidad que publica.
-2. El plan fija `public: true`. **OpenCode** autoriza ese plan, no una audiencia intercambiable.
+2. El plan fija `public: true` y el recurso `jira.write` incluye la audiencia. La confirmación se refiere a ese plan, no a
+   una audiencia intercambiable.
 3. **Jira JSM** recibe el comentario como cadena y lo publica. Sus notificaciones dependen de la configuración del sitio.
 4. **Plugin** verifica el comentario por la API específica, conserva el recibo y no utiliza una API de notificaciones como
    sustituto de la publicación.
 
 **Resultado final:** respuesta pública confirmada. Si se pidiera esta operación en IK-123, que no es solicitud JSM,
-se devolvería `CAPABILITY_NOT_SUPPORTED`; no se publicaría un comentario ordinario fingiendo que tiene la misma audiencia.
+se devolvería `CAPABILITY_NOT_SUPPORTED` sin abrir la página; no se publicaría un comentario ordinario fingiendo que tiene la
+misma audiencia.
 
 ### E11. Ejecutar una transición con un dato obligatorio
 
@@ -892,18 +881,15 @@ se devolvería `CAPABILITY_NOT_SUPPORTED`; no se publicaría un comentario ordin
 >
 > **Usuario:** Corregido.
 >
-> **Plugin → resultado:** `P11`, `H11`; En curso → Resuelto mediante «Resolver» (`31`);
-> resolución → Corregido (`1`). Puede activar notificaciones o automatizaciones del flujo.
+> **Modelo:** He abierto en tu navegador la confirmación del cambio de estado con resolución «Corregido». Puede activar
+> notificaciones o automatizaciones y no garantiza poder deshacer sus efectos.
 >
-> **Modelo:** Esta propuesta cambia el estado y fija la resolución «Corregido». No garantiza poder deshacer sus efectos.
+> **Navegador → página de confirmación:** Cambio de estado en trabajo / IK-123; transición «Resolver → Resuelto»; campos:
+> `resolution` → Corregido (`1`); advertencia sobre notificaciones y automatizaciones. Huella `H11`.
 >
-> **Usuario:** Aplícala.
+> **Usuario → página de confirmación:** Confirmar.
 >
-> **OpenCode → autorización:** Ejecutar la transición de `P11`, `H11`, con sus campos y efectos conocidos.
->
-> **Usuario → autorización:** Permitir una vez.
->
-> **Plugin → resultado:** Transición confirmada; lectura posterior: estado Resuelto, resolución Corregido.
+> **Plugin → resultado:** `P11` `applied`; lectura posterior: estado Resuelto, resolución Corregido.
 >
 > **Modelo:** IK-123 está Resuelto con resolución «Corregido».
 
@@ -916,81 +902,98 @@ jira_transition_prepare({
   account: "trabajo", issueKey: "IK-123", expectedUpdated: T0,
   transitionId: "31", fields: { resolution: { id: "1" } }
 })
-jira_change_apply({ proposalId: "P11" })
 ```
 
 **Qué ocurre por dentro**
 
 1. **Jira** devuelve las transiciones actuales y sus campos. Los IDs `31` y `1` sólo son válidos porque aparecen en esta respuesta.
 2. **Plugin** valida el campo requerido y las restricciones locales. La transición no permite editar por otra vía un campo
-   bloqueado como `assignee`.
-3. **OpenCode** autoriza y **plugin** revalida que la transición siga disponible.
+   bloqueado como `assignee`. Guarda en el plan el nombre de la transición y su estado de destino para la vista.
+3. Tras la confirmación, **plugin** revalida que la transición siga disponible.
 4. **Jira** recibe `POST /rest/api/3/issue/IK-123/transitions`. El plugin consulta directamente el estado posterior.
 
 **Resultado final:** transición verificada. «Estado» es la situación del ticket; «transición» es la acción que permite llegar
 a ella; «resolución» explica el motivo del cierre.
 
-### E12. Rechazar una escritura o intentar aplicar una propuesta inválida
+### E12. Rechazar, dejar caducar o continuar una propuesta inválida
 
-**Objetivo:** mostrar cómo termina una petición cuando no hay autorización válida.
+**Objetivo:** mostrar cómo termina una petición cuando no hay confirmación válida.
 
-**Caso A — el usuario rechaza**
+**Caso A — el usuario rechaza en la página**
 
-> **Usuario:** Prepara el comentario ordinario «Revisión terminada» en IK-123 de trabajo.
+> **Usuario:** Comenta «Revisión terminada» en IK-123 de trabajo.
 >
-> **Plugin → resultado:** `P12`, `H12`; comentario preparado, audiencia `ticket`, sin menciones.
+> **Modelo:** He abierto la confirmación del comentario en tu navegador.
 >
-> **Modelo:** Aquí tienes la ficha completa; todavía no está publicado.
+> **Navegador → página de confirmación:** Comentario; audiencia «Comentario del ticket»; texto literal «Revisión terminada»;
+> menciones: ninguna. Huella `H12`.
 >
-> **Usuario:** Aplícalo.
+> **Usuario → página de confirmación:** Rechazar.
 >
-> **OpenCode → autorización:** Publicar `P12`, `H12`.
+> **Plugin → resultado:** `CONFIRMATION_REJECTED`; nada enviado; `P12` queda `failed`.
 >
-> **Usuario → autorización:** Rechazar.
->
-> **OpenCode → resultado:** Solicitud de permiso rechazada.
->
-> **Modelo:** La escritura se ha detenido por tu rechazo. El comentario no se ha enviado a Jira.
+> **Modelo:** Has rechazado el comentario en la página; no se ha enviado a Jira.
 
-**Qué ocurre por dentro:** `jira_change_apply` llega a `ctx.permission.assert` dentro del flujo protegido.
-**OpenCode** rechaza; **plugin** propaga esa señal sin convertirla en un JSON de éxito ni en un error reintentable de Jira.
-Se libera el bloqueo y se conserva el diagnóstico pertinente. **Jira** no recibe la mutación; sí pudo haber recibido lecturas
-de validación. El modelo no insiste con shell, otra cuenta o una segunda API.
+**Qué ocurre por dentro:** la página registra la decisión con su cookie, `csrf`, huella y origen propio. **Plugin** cierra la
+confirmación, marca la ejecución `failed` y devuelve `CONFIRMATION_REJECTED`; se libera el bloqueo y se conserva el
+diagnóstico pertinente. **Jira** no recibe la mutación; sí pudo haber recibido lecturas de validación. El modelo no reintenta
+ni insiste con shell, otra cuenta o una segunda API; sólo prepararía otro comentario si el usuario lo pidiera expresamente.
 
-**Caso B — ha caducado, en una historia independiente**
+**Caso B — caduca mientras la página espera, en una historia independiente**
 
-La propuesta se preparó a las 09:01 y nunca se intentó aplicar antes de caducar.
+La propuesta se preparó a las 09:01 y la página quedó abierta sin decisión.
 
-> **Usuario:** Aplica la propuesta que preparé a las 09:01.
+> **Usuario:** Comenta «Pendiente de validar» en IK-123 de trabajo.
 >
-> **Plugin → resultado:** `PROPOSAL_EXPIRED`; son las 09:12 y su validez terminaba a las 09:11.
+> **Modelo:** He abierto la confirmación del comentario en tu navegador.
 >
-> **Modelo:** Esa propuesta ha caducado. Hay que consultar el ticket y preparar otra antes de escribir.
+> **Plugin → resultado:** `PROPOSAL_EXPIRED`; la validez terminaba a las 09:11 y no hubo decisión. Nada enviado.
 >
-> **Usuario:** Déjalo; ya no necesito el comentario.
+> **Navegador → página de confirmación:** «Propuesta no pendiente».
+>
+> **Modelo:** La confirmación caducó sin que decidieras y el comentario no se ha publicado. Si todavía lo quieres, puedo
+> prepararlo de nuevo.
+>
+> **Usuario:** Déjalo; no necesito el comentario.
 >
 > **Modelo:** No se ha publicado.
 
-**Caso C — pertenece a otra sesión, también independiente**
+**Caso C — se cerró la pestaña sin decidir, también independiente**
+
+> **Usuario:** He cerrado sin querer la pestaña de la confirmación de `P12`. ¿Puedes abrirla otra vez?
+>
+> **Modelo:** La vuelvo a abrir con la misma vista.
+>
+> **Navegador → página de confirmación:** Página nueva con la misma vista de `P12` y la misma huella `H12`.
+>
+> **Usuario → página de confirmación:** Confirmar.
+>
+> **Plugin → resultado:** `P12` `applied`; comentario publicado y verificado.
+
+`jira_change_apply({ proposalId: "P12" })` sólo abre una página nueva porque la propuesta sigue `prepared`, vigente y en la
+misma sesión y ubicación. El enlace de la pestaña cerrada no sirve: si se reutiliza, la página responde «Enlace no válido».
+
+**Caso D — pertenece a otra sesión, también independiente**
 
 La propuesta sigue preparada, sin envíos realizados, en la otra sesión.
 
-> **Usuario:** Aplica aquí la propuesta que preparé en mi otra sesión.
+> **Usuario:** Abre aquí la confirmación de la propuesta que preparé en mi otra sesión.
 >
-> **Plugin → resultado:** `PROPOSAL_INVALID`; no corresponde a la sesión actual.
+> **Plugin → resultado:** `PROPOSAL_INVALID`; no corresponde a la sesión actual. Ninguna página abierta.
 >
-> **Modelo:** No puedo aplicar en esta sesión aquel plan. Puedo preparar uno nuevo aquí si me indicas el cambio.
+> **Modelo:** No puedo continuar en esta sesión aquel plan. Puedo preparar uno nuevo aquí si me indicas el cambio.
 >
 > **Usuario:** No hace falta.
 >
 > **Modelo:** Operación detenida sin escritura.
 
-**Qué ocurre por dentro en B/C:** **servidor** aporta la hora y el contexto confiable; **plugin** compara la propuesta con
-esos datos y rechaza antes de enviar. No acepta que el modelo sustituya el `sessionID`, la ubicación o la fecha de caducidad.
-Una ejecución que ya hubiera enviado datos requiere consultar sus registros y reconciliar; caducar no prueba que no se ejecutó.
+**Qué ocurre por dentro en B–D:** **servidor** aporta la hora y el contexto confiable; **plugin** compara la propuesta con
+esos datos y rechaza antes de abrir una página o de enviar. No acepta que el modelo sustituya el `sessionID`, la ubicación o
+la fecha de caducidad. Una ejecución que ya hubiera enviado datos requiere consultar sus registros y reconciliar; caducar no
+prueba que no se ejecutó.
 
-**Resultado final:** solicitudes terminadas sin publicación nueva. Una cancelación o un bloqueo explicados también son
-resultados completos de una interacción; no deben presentarse como una escritura exitosa.
+**Resultado final:** solicitudes terminadas sin publicación nueva, salvo la confirmada expresamente en C. Una cancelación o un
+bloqueo explicados también son resultados completos de una interacción; no deben presentarse como una escritura exitosa.
 
 ## 5. Escenarios de archivos y recuperación
 
@@ -1041,7 +1044,7 @@ jira_attachment_download({
 5. Tras completar la transferencia, finaliza sin sobrescribir archivos y devuelve sólo el recibo.
    Controla las redirecciones si aparecen y no expone URLs firmadas.
 
-**Resultado final:** archivo local completo, Jira sin cambios. No hay propuesta de escritura remota ni `jira_change_apply`.
+**Resultado final:** archivo local completo, Jira sin cambios. No hay propuesta de escritura remota ni página de confirmación.
 Si el usuario rechaza cualquiera de los permisos, no se transfieren los bytes de contenido; si la descarga se interrumpe,
 no se anuncia éxito y se elimina sólo su temporal.
 
@@ -1051,7 +1054,7 @@ no se anuncia éxito y se elimina sólo su temporal.
 
 **Diálogo y salida**
 
-> **Usuario:** Prepara una respuesta pública en SOP-42 de trabajo con `exports/instrucciones.txt`.
+> **Usuario:** Responde públicamente en SOP-42 de trabajo con `exports/instrucciones.txt`.
 > El comentario debe decir «@Luis adjuntamos las **instrucciones**». Menciona al informador y conserva la negrita.
 >
 > **Plugin → resultado de candidatos:** Luis Pérez (`luis-cliente-01`), informador, identidad validada para la audiencia pública.
@@ -1060,22 +1063,16 @@ no se anuncia éxito y se elimina sólo su temporal.
 >
 > **Usuario → autorización:** Permitir una vez.
 >
-> **Plugin → resultado de preparación:** `P14`, `H14`; RESPUESTA PÚBLICA CON ADJUNTO.
-> Archivo: `instrucciones.txt`, 1536 bytes, hash `F14`.
-> Comentario convertido: «@Luis Pérez adjuntamos las **instrucciones**».
-> Mención: `luis-cliente-01`; formato de origen Markdown; representación JSM validada.
-> Destino SOP-42, servicio `7`; copia local preparada; ningún archivo enviado todavía.
+> **Modelo:** He preparado la respuesta con el archivo, visible para el informador y los participantes con acceso a SOP-42,
+> y abierto su confirmación en tu navegador. Todavía no se ha enviado ningún archivo.
 >
-> **Modelo:** La propuesta publicará el comentario y el archivo para el informador y participantes autorizados de SOP-42.
-> Usa la copia preparada de las instrucciones revisadas. Aquí tienes la ficha completa.
+> **Navegador → página de confirmación:** Adjuntar archivos con comentario en trabajo / SOP-42; audiencia «Respuesta
+> pública (cliente y participantes)». Tabla: `instrucciones.txt` — 1536 bytes — SHA-256 `F14`. Formato Markdown; texto literal
+> `@Luis adjuntamos las **instrucciones**`; menciones: Luis Pérez (`luis-cliente-01`). Huella `H14`.
 >
-> **Usuario:** Publícalo.
+> **Usuario → página de confirmación:** Confirmar.
 >
-> **OpenCode → autorización:** Aplicar `P14`, `H14`: enviar y publicar el archivo y el comentario públicos con la mención.
->
-> **Usuario → autorización:** Permitir una vez.
->
-> **Plugin → resultado:** Publicación verificada. Adjunto `70114`, `instrucciones.txt`, 1536 bytes;
+> **Plugin → resultado:** `P14` `applied`; publicación verificada. Adjunto `70114`, `instrucciones.txt`, 1536 bytes;
 > comentario `60114`, audiencia pública, mención reconocida a Luis Pérez.
 > `notificationDelivery: "unknown"`.
 >
@@ -1106,17 +1103,19 @@ no se anuncia éxito y se elimina sólo su temporal.
 1. **Modelo** consulta el ticket y `jira_mention_candidates`; llama a `jira_attachment_upload_prepare` con los datos anteriores.
 2. **Plugin** verifica JSM, audiencia e identidad, valida la ruta bajo `exports`, solicita el permiso de lectura y crea una
    copia privada con bytes fijados. Comprueba tamaños, formato y mención antes de guardar el plan.
-3. **OpenCode** recibe `jira_change_apply({ proposalId: "P14" })` y solicita autorización para el envío completo.
+3. En la misma llamada, **OpenCode** permite `jira.write` para el recurso exacto (con audiencia pública y `H14`) y el plugin
+   abre la página de confirmación. Antes de «Confirmar» no se envía nada, tampoco el temporal JSM.
 4. **Plugin** revalida y registra cada fase antes de enviarla. **Jira JSM** recibe el archivo temporal mediante
    `POST /rest/servicedeskapi/servicedesk/7/attachTemporaryFile`.
-5. **Plugin** guarda el `temporaryAttachmentId` recibido en el registro de ejecución. El plan aprobado y `H14` permanecen iguales.
+5. **Plugin** guarda el `temporaryAttachmentId` recibido en el registro de ejecución. El plan confirmado y `H14` permanecen iguales.
 6. **Jira JSM** recibe `POST /rest/servicedeskapi/request/SOP-42/attachment` con las referencias temporales,
    `public: true` y `additionalComment.body` con la representación textual validada del comentario.
 7. **Plugin** conserva IDs de archivo y comentario y verifica su publicación y audiencia.
-   El modelo no prepara y aplica además otro comentario con el mismo mensaje: esa segunda aplicación lo duplicaría.
+   El modelo no prepara además otro comentario con el mismo mensaje: esa segunda publicación lo duplicaría.
 
 **Resultado final:** una respuesta con un archivo, ambos públicos dentro de la solicitud. La lectura local autorizada no
-permitió subirlo anticipadamente. Si cambia el archivo original, se envía la copia aprobada; usar otros bytes exige otra propuesta.
+permitió subirlo anticipadamente. Si cambia el archivo original, se envía la copia confirmada; usar otros bytes exige otra
+propuesta.
 
 **Variante interna:** con petición explícita de nota interna, se prepararía otro plan con `audience: "internal"` y se
 validarían las personas para esa audiencia. No se podría conservar automáticamente la mención al informador cliente.
@@ -1137,17 +1136,12 @@ No incorpora comentarios: una carga Platform no se convierte por sí sola en una
 >
 > **Usuario → autorización:** Permitir una vez.
 >
-> **Plugin → resultado:** `P15`, `H15`, audiencia `ticket`.
-> `diagnostico.log`: 4096 bytes, hash `F15-A`; `resultado.txt`: 1024 bytes, hash `F15-B`.
-> Dos copias preparadas, total 5120 bytes; sin comentarios ni menciones; todavía no se han enviado.
+> **Modelo:** He preparado la carga de los dos archivos y abierto su confirmación en tu navegador.
 >
-> **Modelo:** Esta es la ficha de los dos archivos y su destino. ¿Aplico la propuesta?
+> **Navegador → página de confirmación:** Adjuntar archivos en trabajo / IK-123; audiencia «Comentario del ticket». Tabla:
+> `diagnostico.log` — 4096 bytes — `F15-A`; `resultado.txt` — 1024 bytes — `F15-B`. Huella `H15`.
 >
-> **Usuario:** Sí.
->
-> **OpenCode → autorización:** Enviar los dos archivos del plan `P15`, `H15`.
->
-> **Usuario → autorización:** Permitir una vez.
+> **Usuario → página de confirmación:** Confirmar.
 >
 > **Plugin → resultado:** `WRITE_OUTCOME_UNKNOWN`; progreso parcial.
 > `diagnostico.log`: confirmado, ID `70151`.
@@ -1173,7 +1167,7 @@ No incorpora comentarios: una carga Platform no se convierte por sí sola en una
 
 1. **Plugin** usa `jira_attachment_upload_prepare` después de consultar el ticket y los límites de adjuntos de Jira.
    Guarda un único plan con ambos archivos y pasos identificables por archivo.
-2. **OpenCode** autoriza su aplicación. **Plugin** marca el primer paso `sending`; **Jira Platform** acepta el primer
+2. Tras la confirmación en la página, **plugin** marca el primer paso `sending`; **Jira Platform** acepta el primer
    `POST /rest/api/3/issue/IK-123/attachments`, devuelve `70151` y el plugin verifica su pertenencia al ticket.
 3. **Plugin** marca el segundo paso `sending`. La conexión se pierde después del envío: no dispone de respuesta concluyente.
    Registra ese paso como `unknown` y conserva el primero como confirmado.
@@ -1188,7 +1182,7 @@ No incorpora comentarios: una carga Platform no se convierte por sí sola en una
 **Resultado final:** interacción cerrada con un archivo confirmado y otro explícitamente pendiente, no con éxito ficticio.
 La caducidad de `P15` no borra las evidencias necesarias. Tampoco autoriza a publicar otro lote ni garantiza un rollback.
 Si posteriormente se identifica el segundo envío con certeza, se completa su recibo; si se plantea continuar, se revisan
-el estado, el plan y la aprobación aplicable antes de cualquier mutación.
+el estado y el plan y se pide de nuevo la confirmación en el navegador antes de cualquier mutación.
 
 ## 6. Relación con la especificación
 
@@ -1199,14 +1193,14 @@ el estado, el plan y la aprobación aplicable antes de cualquier mutación.
 | E02 | JQL, cuenta explícita, campos mínimos y cursores. | 5.3–5.4 |
 | E03 | Normalización, advertencias y contenido no confiable. | 5.6, 5.8, 6.5, 7.4–7.5 |
 | E04 | Lecturas autorizadas, sólo lectura y errores de acceso. | 4.4–4.5, 5.3, 5.8 |
-| E05 | Edición incremental, plan, autorización y recibo. | 5.5, 6.6–6.7, 7.3 |
-| E06 | Conflictos, frescura y nueva autorización. | 5.5, 5.8, 6.6 |
+| E05 | Edición incremental, plan, confirmación en el navegador y recibo. | 5.5, 6.6–6.7, 7.1–7.3 |
+| E06 | Conflicto con la página abierta, frescura y nueva confirmación. | 5.5, 5.8, 6.6, 7.3 |
 | E07 | Ambigüedad, UTF-16, Markdown, ADF y menciones reales. | 5.6 |
 | E08 | Formato no admitido y aceptación de una alternativa. | 5.6, 5.8, 6.6 |
 | E09 | Audiencia interna, identidad y menciones en JSM. | 5.6, 5.9 |
 | E10 | Respuesta pública frente a entrega de notificación. | 5.9 |
 | E11 | Transiciones, campos obligatorios y efectos laterales. | 5.7 |
-| E12 | Rechazo, caducidad y vínculo con sesión/ubicación. | 5.8, 6.6–6.7, 7.2 |
+| E12 | Rechazo en la página, caducidad durante la espera, pestaña cerrada y vínculo con sesión/ubicación. | 5.8, 6.6–6.7, 7.2–7.3 |
 | E13 | Listar frente a descargar, permisos y archivos del servidor. | 5.10, 7.5 |
 | E14 | Copias inmutables, JSM en dos fases, comentario y menciones. | 5.6, 5.10, 6.6 |
 | E15 | Incertidumbre, progreso parcial y reconciliación. | 5.8, 5.10, 6.6, 7.6, 11.4 |
@@ -1215,9 +1209,10 @@ el estado, el plan y la aprobación aplicable antes de cualquier mutación.
 
 - El usuario expresa una intención; el modelo selecciona herramientas; los controles efectivos se ejecutan en el servidor.
 - Cuenta, ticket, audiencia e identidad mencionada se validan por separado.
-- Preparar no publica. Aceptar una alternativa no equivale a aprobar su aplicación.
+- Nada se publica sin «Confirmar» en la página del navegador. Aceptar una alternativa en el chat no equivale a confirmarla.
 - Una propuesta fija el contenido; la ejecución añade progreso y recibos sin modificar ese plan.
 - El plugin devuelve hechos y límites; el modelo no debe convertir una preparación, un rechazo o un resultado incierto en éxito.
-- Los permisos de OpenCode, las restricciones locales y los permisos de Jira deben permitir la operación.
+- Los permisos de OpenCode, las restricciones locales y los permisos de Jira deben permitir la operación; además, cada
+  escritura necesita la confirmación humana en la página, que ninguna regla ni aprobación guardada sustituye.
 - Publicar, notificar, descargar y analizar son acciones diferentes, con resultados distintos.
 - La recuperación puede terminar en una confirmación o en una investigación pendiente: no siempre permite repetir con seguridad.
