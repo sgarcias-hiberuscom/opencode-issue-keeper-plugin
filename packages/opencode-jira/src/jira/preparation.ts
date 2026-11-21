@@ -25,6 +25,22 @@ type Upload = z.infer<typeof schemas.UploadPrepareInput>;
 export type PrepareInput = Update | Transition | Comment | Upload;
 function parse<T>(schema: z.ZodType<T>, raw: unknown): T { const result = schema.safeParse(raw); if (!result.success) invalidResponse(); return result.data; }
 const Transitions = z.looseObject({ transitions: z.array(z.looseObject({ id: z.string().regex(/^[A-Za-z0-9_-]+$/), name: z.string(), to: z.looseObject({ id: z.string(), name: z.string() }), fields: z.record(z.string(), z.json()) })).max(1000) });
+const ResolutionOption = z.looseObject({ id: z.string(), name: z.string().trim().min(1).max(256) });
+const ResolutionMetadata = z.looseObject({ fields: z.looseObject({ resolution: z.looseObject({ allowedValues: z.array(z.json()) }) }) });
+
+function resolutionLabels(metadata: unknown, previous: JsonValue | undefined, requested: JsonValue | undefined) {
+  if (!requested || typeof requested !== "object" || Array.isArray(requested) || typeof requested.id !== "string") return undefined;
+  const parsed = ResolutionMetadata.safeParse(metadata);
+  const options = parsed.success ? parsed.data.fields.resolution.allowedValues.flatMap((item) => {
+    const option = ResolutionOption.safeParse(item);
+    return option.success && option.data.id === requested.id ? [option.data.name] : [];
+  }) : [];
+  const labels = new Set(options);
+  const old = ResolutionOption.safeParse(previous);
+  const after = labels.size === 1 ? options[0] : undefined;
+  const before = old.success ? old.data.name : undefined;
+  return before || after ? { ...(before ? { before } : {}), ...(after ? { after } : {}) } : undefined;
+}
 
 export class JiraPreparation {
   private readonly audience: AudienceValidator;
@@ -60,23 +76,25 @@ export class JiraPreparation {
     const plan: ChangePlan = { version: 1, id: randomUUID(), sessionID: scope.sessionID, locationID: scope.locationID, account: account.id, site: account.siteUrl, credentialIdentity: credential.identity, issueId: issue.id, issueKey: issue.key, projectKey: issue.fields.project.key, kind, expectedUpdated: issue.fields.updated, policyFingerprint: changePolicyFingerprint(this.config, account), createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + this.config.changes.ttlSeconds * 1000).toISOString(), files: [], steps: [{ id: "mutation", kind: "mutation", fileRefs: [] }], payload: {}, summary: `${kind}: ${issue.key}` };
     if (kind === "fields" || kind === "transition") {
       let raw = kind === "fields" ? await this.http.jsonBound(account, `rest/api/3/issue/${issue.key}/editmeta`, credential, context.signal) : undefined;
-      let transition: { id: string; name: string; to: { id: string; name: string } } | undefined;
+      let transition: { id: string; name: string; from: { id: string; name?: string }; to: { id: string; name: string } } | undefined;
       if (kind === "transition") {
         const transitions = parse(Transitions, await this.http.jsonBound(account, `rest/api/3/issue/${issue.key}/transitions?expand=transitions.fields`, credential, context.signal));
         const target = transitions.transitions.find((item) => item.id === (input as Transition).transitionId);
         if (!target) throw new IssueKeeperError("CONFLICT", "La transición no está disponible.");
         raw = { fields: target.fields };
-        transition = { id: target.id, name: target.name, to: { id: target.to.id, name: target.to.name } };
+        const { id, name } = issue.fields.status;
+        transition = { id: target.id, name: target.name, from: { id, ...(name ? { name } : {}) }, to: { id: target.to.id, name: target.to.name } };
       }
       const metadata = normalizeMetadata(raw);
       let existing = issue.fields as Record<string, JsonValue>;
       if (kind === "transition" && metadata.some((field) => field.required && !Object.hasOwn(existing, field.id))) {
         const fresh = parse(ChangeIssue, await this.http.jsonBound(account, `rest/api/3/issue/${issue.key}?fields=${[...new Set(["updated", "project", "status", ...requested, ...metadata.filter((field) => field.required).map((field) => field.id)])].join(",")}`, credential, context.signal));
-        if (fresh.id !== issue.id || fresh.key !== issue.key || !same(fresh.fields.project, issue.fields.project) || Date.parse(fresh.fields.updated) !== Date.parse(issue.fields.updated)) throw new IssueKeeperError("CONFLICT", "El ticket cambió al resolver requisitos.");
+        if (fresh.id !== issue.id || fresh.key !== issue.key || !same(fresh.fields.project, issue.fields.project) || fresh.fields.status.id !== issue.fields.status.id || Date.parse(fresh.fields.updated) !== Date.parse(issue.fields.updated)) throw new IssueKeeperError("CONFLICT", "El ticket cambió al resolver requisitos.");
         existing = fresh.fields as Record<string, JsonValue>;
       }
       const changes = await validateFieldChanges({ ...((input as Update).fields ? { fields: (input as Update).fields } : {}), ...(kind === "fields" && (input as Update).update ? { update: (input as Update).update } : {}) }, metadata, { restricted: account.restrictedUpdateFields, transition: kind === "transition", existing, validatePerson: async (id, field) => { if (field === "assignee") await this.audience.assignable(account, issue.key, id, credential, context.signal); else await this.audience.person(account, { issueKey: issue.key, projectKey: issue.fields.project.key }, id, "ticket", undefined, credential, context.signal); } });
-      plan.payload = { request: { kind, issueKey: issue.key, ...changes, ...(transition ? { transitionId: transition.id } : {}) }, expectedFields: finalFields(changes, existing), previousFields: Object.fromEntries([...new Set([...Object.keys(changes.fields ?? {}), ...Object.keys(changes.update ?? {})])].map((field) => [field, existing[field] ?? null])), ...(transition ? { expectedStatusId: transition.to.id, transition } : {}), warnings: requested.some((field) => metadata.find((item) => item.id === field)?.type === "adf") ? ["Sustitución completa de documento ADF; no se reconstruye desde texto leído."] : [] };
+      const resolution = transition ? resolutionLabels(raw, existing.resolution, changes.fields?.resolution) : undefined;
+      plan.payload = { request: { kind, issueKey: issue.key, ...changes, ...(transition ? { transitionId: transition.id } : {}) }, expectedFields: finalFields(changes, existing), previousFields: Object.fromEntries([...new Set([...Object.keys(changes.fields ?? {}), ...Object.keys(changes.update ?? {})])].map((field) => [field, existing[field] ?? null])), ...(transition ? { expectedStatusId: transition.to.id, transition } : {}), ...(resolution ? { resolutionLabels: resolution } : {}), warnings: requested.some((field) => metadata.find((item) => item.id === field)?.type === "adf") ? ["Sustitución completa de documento ADF; no se reconstruye desde texto leído."] : [] };
       return plan;
     }
     const content = input as Comment & Upload;
@@ -112,7 +130,7 @@ export class JiraPreparation {
       if (source !== undefined) plan.kind = "comment-with-attachments";
       plan.steps = plan.files.map((file, index) => ({ id: `file-${index + 1}`, kind: remote ? "temporary-upload" : "mutation", fileRefs: [file.stagedRef] }));
       if (remote) plan.steps.push({ id: "publish", kind: "publish-attachments", fileRefs: plan.files.map((file) => file.stagedRef) });
-      plan.payload = { upload: { ...(remote ? { serviceDeskId: remote.serviceDeskId } : {}), ...(converted ? { additionalComment: { body: converted.wiki } } : {}) }, ...(converted ? { publication: converted as unknown as JsonValue } : {}) };
+      plan.payload = { upload: { ...(remote ? { serviceDeskId: remote.serviceDeskId, jsmFilenameSuffix: true } : {}), ...(converted ? { additionalComment: { body: converted.wiki } } : {}) }, ...(converted ? { publication: converted as unknown as JsonValue } : {}) };
     }
     return plan;
   }

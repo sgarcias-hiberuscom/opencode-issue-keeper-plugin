@@ -1,7 +1,7 @@
 import type { ChangePlan, StepReceipt, StoredChange } from "../core/proposals.js";
-import { planHash, validatePlan } from "../core/proposals.js";
+import { PlanValidationError, planHash, validatePlan } from "../core/proposals.js";
 import { changeConfirmation, type ChangeConfirmation } from "../core/confirmation.js";
-import { cancellation, IssueKeeperError } from "../errors.js";
+import { cancellation, IssueKeeperError, TicketChangedError } from "../errors.js";
 import { metrics } from "../metrics.js";
 import { withChangeStore } from "./coordinator.js";
 import { StateError } from "./errors.js";
@@ -18,11 +18,12 @@ export interface ChangeValidation<Binding> {
   policyFingerprint: string; updated: string; binding: Binding;
 }
 export type StepOutcome = { outcome: "confirmed"; receipt: StepReceipt } | { outcome: "rejected"; status?: number } | { outcome: "unknown" };
+export type StepVerification = boolean | ({ updated: string } & Pick<StepReceipt, "publicationBodyHash" | "publishedNames">);
 type Step = ChangePlan["steps"][number];
 export interface ChangePorts<Binding> {
   validate: (plan: ChangePlan, context: ChangeContext, purpose?: "apply" | "verify", progress?: StoredChange) => Promise<ChangeValidation<Binding>>;
   send: (plan: ChangePlan, step: Step, binding: Binding, context: ChangeContext, beforeSend: () => Promise<void>, progress: StoredChange) => Promise<StepOutcome>;
-  verify: (plan: ChangePlan, step: Step, receipt: StepReceipt, binding: Binding, context: ChangeContext) => Promise<boolean | { updated: string }>;
+  verify: (plan: ChangePlan, step: Step, receipt: StepReceipt, binding: Binding, context: ChangeContext) => Promise<StepVerification>;
   confirm: (confirmation: ChangeConfirmation, context: ChangeContext, expiresAt: string, validate: () => Promise<void>, scope: string) => Promise<void>;
 }
 
@@ -70,6 +71,9 @@ export class ChangeApplication<Binding> {
       } catch (error) {
         try { store.discardUnassociated(input.files); }
         catch { console.error(JSON.stringify({ operation: "prepare-cleanup", code: "STAGING_RETAINED" })); }
+        if (error instanceof PlanValidationError && error.reason === "size") {
+          throw new IssueKeeperError("RESPONSE_TOO_LARGE", "El plan excede el límite de tamaño; divida el cambio en partes más pequeñas.");
+        }
         throw error;
       }
     }, { ...this.options, signal: context.signal });
@@ -87,12 +91,17 @@ export class ChangeApplication<Binding> {
   private async validate(plan: ChangePlan, context: ChangeContext, requireFreshness = true, progress?: StoredChange): Promise<ChangeValidation<Binding>> {
     await this.context(plan, context);
     const expectedHash = planHash(plan);
-    const current = await this.ports.validate(structuredClone(plan), context, requireFreshness ? "apply" : "verify", progress ? structuredClone(progress) : undefined);
+    const current = await this.ports.validate(structuredClone(plan), context, requireFreshness ? "apply" : "verify", progress ? structuredClone(progress) : undefined).catch((error: unknown) => {
+      if (error instanceof TicketChangedError) metrics.increment("proposals.conflict", { account: plan.account });
+      throw error;
+    });
     cancellation(context.signal);
-    if (planHash(plan) !== expectedHash || current.account !== plan.account || current.site !== plan.site || current.credentialIdentity !== plan.credentialIdentity
+    const contextChanged = planHash(plan) !== expectedHash || current.account !== plan.account || current.site !== plan.site || current.credentialIdentity !== plan.credentialIdentity
       || current.issueId !== plan.issueId || current.issueKey !== plan.issueKey || current.projectKey !== plan.projectKey
-      || current.policyFingerprint !== plan.policyFingerprint || requireFreshness && Date.parse(current.updated) !== Date.parse(plan.expectedUpdated)) {
+      || current.policyFingerprint !== plan.policyFingerprint;
+    if (contextChanged || requireFreshness && Date.parse(current.updated) !== Date.parse(plan.expectedUpdated)) {
       metrics.increment("proposals.conflict", { account: plan.account });
+      if (!contextChanged) throw new TicketChangedError(progress?.execution.steps.some((step) => ["sending", "confirmed", "unknown"].includes(step.state)) ?? false);
       throw new IssueKeeperError("CONFLICT", "Cambió el contexto, identidad, política o ticket de la propuesta; no se enviará otro paso.");
     }
     await this.context(plan, context);
@@ -154,7 +163,8 @@ export class ChangeApplication<Binding> {
             if (store.get(proposalId).execution.state === "unknown") metrics.increment("proposals.uncertain", { account: plan.account });
             return store.get(proposalId);
           }
-          store.verified(proposalId, current.execution.revision, step.id, undefined, typeof verified === "object" ? verified.updated : undefined);
+          const evidence = typeof verified === "object" ? verified : undefined;
+          store.verified(proposalId, current.execution.revision, step.id, undefined, evidence?.updated, evidence);
         }
         await this.context(plan, context);
         const finished = store.get(proposalId);
@@ -184,7 +194,8 @@ export class ChangeApplication<Binding> {
         const verified = await this.ports.verify(structuredClone(saved.plan), structuredClone(step), structuredClone(receipt), validation.binding, context);
         await this.context(saved.plan, context);
         if (verified) {
-          saved = store.verified(proposalId, saved.execution.revision, step.id, undefined, typeof verified === "object" ? verified.updated : undefined);
+          const evidence = typeof verified === "object" ? verified : undefined;
+          saved = store.verified(proposalId, saved.execution.revision, step.id, undefined, evidence?.updated, evidence);
           if (saved.execution.state === "applied") metrics.increment("proposals.applied", { account: saved.plan.account });
         }
       }

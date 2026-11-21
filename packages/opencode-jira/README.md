@@ -241,8 +241,12 @@ JSM sin equivalencia (p. ej. lista que empieza por un número distinto de uno,
 varios bloques por elemento o delimitadores de cierre dentro de código).
 Las menciones JSM se comprueban además como identidades ADF por la API Platform;
 si la credencial no puede aportar esa prueba, se conserva pendiente de verificar.
-En publicación JSM se valida el comentario aprobado y el sufijo de adjuntos
-generado por Jira, guardando su hash en el recibo, no reescribiendo el plan.
+En publicación JSM se valida el comentario aprobado y sus enlaces a adjuntos.
+La vista avisa de que Jira puede insertar el UUID de la carga temporal en el
+nombre del archivo; no se aceptan otros renombrados. El recibo registra los
+nombres verificados y el hash del comentario sin reescribir el plan. Si una
+propuesta anterior no avisaba de ese cambio de nombre, `verify --global` pide
+aceptarlo explícitamente además de comprobar los bytes. No reenvía nada.
 Mover tickets de proyecto no forma parte de la edición de atributos.
 
 El usuario del servidor es responsable de revisar un pendiente antes del

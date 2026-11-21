@@ -2,6 +2,7 @@ import { get } from "node:http";
 import { afterEach, expect, it, vi } from "vitest";
 import { ConfirmationServer } from "../../src/confirmation/server.js";
 import { changeConfirmation } from "../../src/core/confirmation.js";
+import { TicketChangedError } from "../../src/errors.js";
 import { planFixture } from "../state-fixtures.js";
 
 const servers: ConfirmationServer[] = [];
@@ -34,7 +35,7 @@ it("[7.3] consumes a launch link once and accepts only an origin-bound explicit 
   await expect(wrongHost).resolves.toBe(403);
   const redeemed = await fetch(launch, { redirect: "manual" });
   expect(redeemed.status).toBe(303);
-  expect(redeemed.headers.get("set-cookie")).toMatch(/; HttpOnly; SameSite=Strict; Path=\/; Max-Age=600$/);
+  expect(redeemed.headers.get("set-cookie")).toMatch(/; HttpOnly; SameSite=Strict; Path=\/; Max-Age=645$/);
   const cookie = redeemed.headers.get("set-cookie")!.split(";")[0]!;
   const view = origin + redeemed.headers.get("location");
   expect((await fetch(launch, { redirect: "manual" })).status).toBe(404);
@@ -81,12 +82,91 @@ it("[7.3] closes on expiry and reports a validation failure without browser deta
   now = Date.parse(plan.expiresAt);
   const result = await fetch(launch, { redirect: "manual" });
   expect(result.status).toBe(410);
-  expect(await result.text()).toContain("Propuesta no pendiente");
+  expect(await result.text()).toContain("Esta propuesta ya no se puede confirmar");
   await expect(pending).resolves.toBe("expired");
   const conflict = fixture();
   const validate = vi.fn(async () => { throw new Error("Conflicto"); });
   await expect(conflict.request(validate)).rejects.toThrow("Conflicto");
   expect(validate).toHaveBeenCalledOnce();
+});
+
+async function openView(launch: string) {
+  const origin = new URL(launch).origin;
+  const redirect = await fetch(launch, { redirect: "manual" });
+  const cookie = redirect.headers.get("set-cookie")!.split(";")[0]!;
+  const view = origin + redirect.headers.get("location");
+  const html = await (await fetch(view, { headers: { cookie } })).text();
+  const csrf = /name="csrf" value="([\w-]+)"/.exec(html)![1]!;
+  const body = new URLSearchParams({ csrf, hash: confirmation.payloadHash, decision: "once" });
+  const post = (headers: Record<string, string> = { cookie, origin }) => fetch(`${view}/decision`, { method: "POST", headers, body });
+  return { view, cookie, origin, post };
+}
+
+it.each([false, true])("[7.3] preserves only the authenticated 410 notice after a conflict (prior effects: %s)", async (priorEffects) => {
+  const f = fixture({ noticeMs: 2000 });
+  const failure = new TicketChangedError(priorEffects);
+  const pending = f.request(async () => { throw failure; });
+  const outcome = pending.catch((error: unknown) => error);
+  const browser = await openView(await f.opened);
+  await vi.waitFor(async () => expect(await f.server.reopen(plan.id, async () => "unrelated")).toBe("absent"), { timeout: 1750 });
+  expect((await fetch(browser.view)).status).toBe(403);
+  expect((await browser.post({ cookie: browser.cookie, origin: "https://other.invalid" })).status).toBe(403);
+  const response = await browser.post();
+  expect(response.status).toBe(410);
+  const html = await response.text();
+  expect(html).toContain("Esta propuesta ya no se puede confirmar");
+  expect(html).toContain("El ticket cambió después de preparar la propuesta.");
+  expect(html).not.toContain("<form");
+  if (priorEffects) {
+    expect(html).toContain("No se envió ningún paso adicional.");
+    expect(html).not.toContain("No se aplicó ningún cambio de esta propuesta.");
+  } else expect(html).toContain("No se aplicó ningún cambio de esta propuesta.");
+  expect(await outcome).toBe(failure);
+  await expect(fetch(browser.view, { headers: { cookie: browser.cookie } })).rejects.toThrow();
+});
+
+it("[7.3] closes the notice listener when the browser never returns", async () => {
+  const f = fixture({ noticeMs: 25 });
+  const failure = new Error("Conflicto sintético");
+  const outcome = f.request(async () => { throw failure; }).catch((error: unknown) => error);
+  const browser = await openView(await f.opened);
+  expect(await outcome).toBe(failure);
+  await expect(browser.post()).rejects.toThrow();
+});
+
+it.each(["reload", "late confirmation"] as const)("[7.3] shows expiry without accepting a decision (%s)", async (action) => {
+  let now = startTime;
+  const f = fixture({ now: () => now, noticeMs: 2000 });
+  const validate = vi.fn(async () => {});
+  const pending = f.request(validate);
+  const browser = await openView(await f.opened);
+  now = Date.parse(plan.expiresAt);
+  await vi.waitFor(async () => expect(await f.server.reopen(plan.id, async () => "unrelated")).toBe("absent"), { timeout: 1750 });
+  expect((await fetch(browser.view)).status).toBe(403);
+  const response = action === "reload" ? await fetch(browser.view, { headers: { cookie: browser.cookie } }) : await browser.post();
+  expect(response.status).toBe(410);
+  const html = await response.text();
+  expect(html).toContain("Esta propuesta ya no se puede confirmar");
+  expect(html).toContain("El plazo para confirmar ha caducado. No se registró ninguna decisión en esta página.");
+  expect(html).not.toContain("<form");
+  await expect(pending).resolves.toBe("expired");
+  expect(validate).not.toHaveBeenCalled();
+});
+
+it("[7.3] checks the ticket again before recording a confirmation", async () => {
+  const f = fixture();
+  const failure = new Error("Conflicto al decidir");
+  const verify = vi.fn(async () => { throw failure; });
+  const outcome = f.request(verify).catch((error: unknown) => error);
+  const browser = await openView(await f.opened);
+  const response = await browser.post();
+  expect(response.status).toBe(410);
+  const html = await response.text();
+  expect(html).toContain("Esta propuesta ya no se puede confirmar");
+  expect(html).toContain("Consulta el resultado en OpenCode.");
+  expect(html).not.toContain("Conflicto al decidir");
+  expect(await outcome).toBe(failure);
+  expect(verify).toHaveBeenCalledOnce();
 });
 
 it("[7.3] reopens the same scoped view and invalidates the first browser session", async () => {

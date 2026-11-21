@@ -271,14 +271,19 @@ export class ChangeStore {
       this.run("INSERT INTO receipts VALUES(?,?,?)", proposalId, stepId, canonicalJSON(receipt)); step.state = "confirmed";
     }, receipt.confirmedAt);
   }
-  verified(proposalId: string, revision: number, stepId: string, value?: string, continuationUpdated?: string): StoredChange {
+  verified(proposalId: string, revision: number, stepId: string, value?: string, continuationUpdated?: string, evidence?: Pick<StepReceipt, "publicationBodyHash" | "publishedNames">): StoredChange {
     if (continuationUpdated !== undefined && !Timestamp.safeParse(continuationUpdated).success) throw new StateError("INVALID");
+    const { publicationBodyHash, publishedNames } = evidence ?? {};
+    if (publicationBodyHash !== undefined && !Sha256.safeParse(publicationBodyHash).success || !StepReceiptSchema.shape.publishedNames.safeParse(publishedNames).success) throw new StateError("INVALID");
     const at = this.at(value);
     return this.update(proposalId, revision, "verified", ({ execution, receipts }) => {
       const receipt = receipts[stepId];
       if (!["applying", "unknown", "failed"].includes(execution.state) || !receipt || receipt.verifiedAt) throw new StateError("CONFLICT");
+       if (publicationBodyHash !== undefined && receipt.publicationBodyHash && receipt.publicationBodyHash !== publicationBodyHash) throw new StateError("CONFLICT");
        receipt.verifiedAt = at;
        if (continuationUpdated !== undefined) receipt.continuationUpdated = continuationUpdated;
+       if (publicationBodyHash !== undefined) receipt.publicationBodyHash = publicationBodyHash;
+       if (publishedNames !== undefined) receipt.publishedNames = publishedNames;
       this.run("UPDATE receipts SET document=? WHERE proposal=? AND step=?", canonicalJSON(receipt), proposalId, stepId);
       if (execution.steps.every((step) => receipts[step.id]?.verifiedAt)) {
         execution.state = "applied";

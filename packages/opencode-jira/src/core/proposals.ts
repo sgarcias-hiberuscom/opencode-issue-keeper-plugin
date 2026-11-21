@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 export class PlanValidationError extends Error {
-  constructor() { super("El plan de cambio no es un documento JSON válido y acotado."); }
+  constructor(readonly reason: "invalid" | "size" = "invalid") { super("El plan de cambio no es un documento JSON válido y acotado."); }
 }
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
@@ -14,12 +14,12 @@ export function canonicalJSON(value: unknown): string {
   const active = new Set<object>();
   function add(text: string): string {
     bytes += Buffer.byteLength(text);
-    if (bytes > planLimits.bytes) throw new PlanValidationError();
+    if (bytes > planLimits.bytes) throw new PlanValidationError("size");
     return text;
   }
   function encode(item: unknown, depth: number): string {
     if (++nodes > planLimits.nodes || depth > planLimits.depth) throw new PlanValidationError();
-    if (typeof item === "string" && item.length > planLimits.bytes) throw new PlanValidationError();
+    if (typeof item === "string" && item.length > planLimits.bytes) throw new PlanValidationError("size");
     if (item === null || typeof item === "boolean" || typeof item === "string" || typeof item === "number" && Number.isFinite(item)) return add(JSON.stringify(item));
     if (typeof item !== "object" || !item || active.has(item)) throw new PlanValidationError();
     const array = Array.isArray(item);
@@ -93,7 +93,10 @@ export type PinnedFile = z.infer<typeof PinnedFileSchema>;
 
 export function validatePlan(value: unknown): ChangePlan {
   try { return ChangePlanSchema.parse(JSON.parse(canonicalJSON(value))); }
-  catch { throw new PlanValidationError(); }
+  catch (error) {
+    if (error instanceof PlanValidationError) throw error;
+    throw new PlanValidationError();
+  }
 }
 export function planHash(plan: ChangePlan): string {
   return createHash("sha256").update(canonicalJSON(plan)).digest("hex");
@@ -108,6 +111,7 @@ export type ChangeExecution = z.infer<typeof ExecutionSchema>;
 export const StepReceiptSchema = z.strictObject({
   remoteIds: z.array(RemoteId).max(21), temporaryAttachmentIds: z.array(RemoteId).max(20),
   confirmedAt: Timestamp, verifiedAt: Timestamp.optional(), baselineUpdated: Timestamp.optional(), continuationUpdated: Timestamp.optional(), publicationBodyHash: Sha256.optional(),
+  publishedNames: z.array(z.string().min(1).max(300).refine((value) => !/[\/\\\x00-\x1f\x7f]/.test(value))).max(20).optional(),
 });
 export type StepReceipt = z.infer<typeof StepReceiptSchema>;
 export interface StoredChange { plan: ChangePlan; payloadHash: string; execution: ChangeExecution; receipts: Record<string, StepReceipt> }

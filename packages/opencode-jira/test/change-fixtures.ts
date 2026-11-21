@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { expect } from "vitest";
 import { config, issue, json, mockFetch, request } from "./helpers.js";
 import { HttpClient } from "../src/http.js";
@@ -19,7 +20,7 @@ export async function changeFixture(scoped = false, dataOverride?: string) {
   const remote = { ...issue(), fields: { ...issue().fields, attachment: [] as Array<{ id: string }> } };
   const comments = new Map<string, Record<string, unknown>>(); const files = new Map<string, { bytes: Buffer; filename: string }>(); const temporaries = new Map<string, { bytes: Buffer; filename: string }>();
   const ledger: Array<{ path: string; body: unknown; bytes?: Buffer }> = [];
-  const faults = { rejectAt: 0, disconnectAt: 0, malformedAt: 0, blockAfter: 0, verifyFailure: false, wrongHash: false, wrongAudience: false, mentionsMissing: false, incompleteHistory: false, foreignHistory: false, driftAfterVerify: false, inactive: false, denyAudience: false, sortLabels: false, resolvedMentionLabels: false, emptyDocumentOnClear: false, resolvedVisibility: false, transitionAvailable: true, visibilityGroupId: "1", uploadLimit: 10000000, identity: "person" };
+  const faults = { rejectAt: 0, disconnectAt: 0, malformedAt: 0, blockAfter: 0, verifyFailure: false, wrongHash: false, wrongAudience: false, mentionsMissing: false, incompleteHistory: false, foreignHistory: false, driftAfterVerify: false, inactive: false, denyAudience: false, sortLabels: false, resolvedMentionLabels: false, emptyDocumentOnClear: false, resolvedVisibility: false, transitionAvailable: true, visibilityGroupId: "1", uploadLimit: 10000000, identity: "person", jsmRename: false, foreignJsmSuffix: false };
   let verifiedReads = 0;
   const histories: Array<{ created: string; author: { accountId: string }; items: Array<{ field: string; to: string }> }> = [];
   const addFile = (file: { bytes: Buffer; filename: string }) => { const id = String(100 + files.size); files.set(id, file); remote.fields.attachment.push({ id }); return id; };
@@ -41,11 +42,17 @@ export async function changeFixture(scoped = false, dataOverride?: string) {
       if (faults.rejectAt === attempt) return json({}, 429);
       const payload = body as Record<string, any>; let response: Response;
       if (path.endsWith("/attachTemporaryFile")) {
-        const id = `temporary-${temporaries.size + 1}`; temporaries.set(id, file!); response = json({ temporaryAttachments: [{ temporaryAttachmentId: id, fileName: file!.filename }] }, 201);
+        const id = faults.jsmRename ? randomUUID() : `temporary-${temporaries.size + 1}`; temporaries.set(id, file!); response = json({ temporaryAttachments: [{ temporaryAttachmentId: id, fileName: file!.filename }] }, 201);
       } else if (path.endsWith("/attachments")) {
         const id = addFile(file!); remote.fields.updated = new Date(Date.parse(remote.fields.updated) + 1000).toISOString(); histories.push({ created: remote.fields.updated, author: { accountId: "person" }, items: [{ field: "Attachment", to: id }] }); response = json([{ id }]);
       } else if (path.endsWith("/attachment")) {
-        const ids = (payload.temporaryAttachmentIds as string[]).map((id) => addFile(temporaries.get(id)!)); const id = String(500 + comments.size);
+        const ids = (payload.temporaryAttachmentIds as string[]).map((id) => {
+          const entry = temporaries.get(id)!;
+          if (!faults.jsmRename) return addFile(entry);
+          const extension = extname(entry.filename);
+          return addFile({ ...entry, filename: `${entry.filename.slice(0, entry.filename.length - extension.length)} (${faults.foreignJsmSuffix ? randomUUID() : id})${extension}` });
+        });
+        const id = String(500 + comments.size);
         const comment = { id, author: { accountId: "person" }, body: (payload.additionalComment?.body ?? "") + "\n\n" + ids.map((id) => `[^${files.get(id)!.filename}] _(0.1 kB)_`).join("\n"), public: payload.public }; comments.set(id, comment);
         remote.fields.updated = new Date(Date.parse(remote.fields.updated) + 1000).toISOString(); response = json({ comment, attachments: { values: ids.map((id) => ({ filename: files.get(id)!.filename, size: files.get(id)!.bytes.length, _links: { jiraRest: `${c.accounts[0]!.siteUrl}/rest/api/3/attachment/${id}` } })) } }, 201);
       } else if (path.endsWith("/comment")) {

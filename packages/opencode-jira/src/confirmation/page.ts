@@ -1,6 +1,7 @@
 import { micromark } from "micromark";
 import { gfmTable, gfmTableHtml } from "micromark-extension-gfm-table";
 import type { ChangeConfirmation } from "../core/confirmation.js";
+import { renderComment } from "./comment.js";
 
 const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const style = `
@@ -18,6 +19,21 @@ header{display:flex;justify-content:space-between;gap:2ch;border-bottom:1px soli
 .view p,.view ul{margin:.5rem 0}.view a{color:var(--info)}.view code{color:var(--code)}
 .view pre{background:var(--element);padding:.75rem 2ch;white-space:pre-wrap;border-left:2px solid var(--code)}.view pre code{color:var(--text)}
 .view table{border-collapse:collapse;margin:.75rem 0}.view th,.view td{border:1px solid var(--border);padding:.15rem 1.5ch;text-align:left}.view th{color:var(--accent);background:var(--element)}
+.view > table{width:100%;table-layout:fixed}.view > table th{white-space:nowrap}.view > table:not(.field-changes) th:first-child{width:clamp(7rem,24%,14rem)}.view > table td{overflow-wrap:break-word;word-break:normal}
+.field-changes col:nth-child(1){width:20%}.field-changes col:nth-child(2){width:45%}.field-changes col:nth-child(3){width:35%}
+@media(max-width:480px){
+  .view > table th,.view > table td{padding-inline:.4rem}
+  .view > table:not(.field-changes) th:first-child{width:clamp(5.5rem,24%,7rem)}
+  .app:has(.field-changes){padding-inline:1ch}
+  .view:has(> .field-changes){padding-inline:.5ch}
+  .view > .field-changes{font-size:13px}
+  .view > .field-changes th,.view > .field-changes td{padding-inline:.15rem}
+  .view > .field-changes td:first-child{font-size:12px;padding-inline:1px}
+}
+.comment-preview{padding:.75rem 2ch;border:1px solid var(--border);background:var(--bg);font:14px/1.6 system-ui,sans-serif;overflow-x:auto}
+.comment-preview h2{color:var(--text);border:0}.comment-preview :first-child{margin-top:0}.comment-preview :last-child{margin-bottom:0}
+.comment-preview th p,.comment-preview td p,.comment-preview li p{margin:0}.comment-preview blockquote{margin:.5rem 0;padding-left:1rem;border-left:2px solid var(--border)}
+.comment-link{color:var(--info);text-decoration:underline}.comment-mention{color:var(--info);background:var(--element);padding:0 .25em;border-radius:.25em}
 .end{text-align:center;margin:.5rem 0 1rem}
 .actions{position:sticky;bottom:0;background:var(--bg);padding:.75rem 0 1.25rem;border-top:1px solid var(--border);margin-top:auto}
 .actions form{display:flex;align-items:center;gap:1ch;flex-wrap:wrap}.actions span{margin-left:auto}
@@ -32,9 +48,13 @@ function shell(title: string, status: string, body: string): string {
     `<header><b>issuekeeper · jira</b><span class="muted">${status}</span></header>${body}</main></body></html>`;
 }
 
-export function confirmationPage({ proposalId, payloadHash, text, bytes, expiresAt, csrf, tool, viewId = proposalId }:
+export function confirmationPage({ proposalId, payloadHash, text, bytes, hasFieldTable, comment, expiresAt, csrf, tool, viewId = proposalId }:
   Omit<ChangeConfirmation, "resource"> & { expiresAt: string; csrf: string; tool: string; viewId?: string }): string {
-  const html = micromark(text, { extensions: [gfmTable(), { disable: { null: ["labelStartImage"] } }], htmlExtensions: [gfmTableHtml()] });
+  const render = (source: string) => micromark(source, { extensions: [gfmTable(), { disable: { null: ["labelStartImage"] } }], htmlExtensions: [gfmTableHtml()] });
+  const intro = render(text.slice(0, comment?.offset));
+  // The generated field table precedes comments and attachments.
+  const details = hasFieldTable ? intro.replace("<table>", '<table class="field-changes"><colgroup><col><col><col></colgroup>') : intro;
+  const html = comment ? `${details}<section class="comment-preview" aria-label="Vista previa del comentario">${renderComment(comment.document, escape)}</section>${render(text.slice(comment.offset))}` : details;
   return shell(`Confirmar ${proposalId}`, "pendiente", `<p class="muted">${escape(tool)} · esperando tu decisión</p>` +
     `<section class="block ask"><div class="title"><span class="icon">△</span>Confirmación requerida</div>` +
     `<p class="kv">Propuesta <code>${escape(proposalId)}</code></p>` +
@@ -50,7 +70,7 @@ export function confirmationPage({ proposalId, payloadHash, text, bytes, expires
 const notices = {
   confirmed: ["Cambio confirmado", "✓", "ok", "confirmada"],
   rejected: ["Cambio rechazado", "✕", "err", "cerrada"],
-  closed: ["Propuesta no pendiente", "△", "ask", "cerrada"],
+  closed: ["Esta propuesta ya no se puede confirmar", "△", "ask", "cerrada"],
   invalid: ["Solicitud no válida", "△", "ask", "aviso"],
 } as const;
 

@@ -7,6 +7,7 @@ import { httpError } from "../errors.js";
 import { parseDocument } from "../installer/jsonc.js";
 import { installerPaths } from "../installer/paths.js";
 import { JiraChangeAdapter } from "../jira/changes.js";
+import type { JsmFilenameApproval } from "../jira/jsm-filenames.js";
 import type { StoredChange } from "../core/proposals.js";
 import { userDataDirectory } from "./paths.js";
 import { readExecutionDigests } from "./store.js";
@@ -69,7 +70,7 @@ export async function installedConfiguration(): Promise<Config> {
   return parseConfig(matches[0]!.options);
 }
 
-export async function verifyRecorded(proposalId: string, config: Config, options: { data?: string; fetcher?: typeof fetch; signal?: AbortSignal; authorizeDownload?: (plan: StoredChange["plan"], attachmentId: string) => Promise<void> } = {}) {
+export async function verifyRecorded(proposalId: string, config: Config, options: { data?: string; fetcher?: typeof fetch; signal?: AbortSignal; authorizeDownload?: (plan: StoredChange["plan"], attachmentId: string) => Promise<void>; authorizeJsmRename?: JsmFilenameApproval } = {}) {
   const signal = options.signal ?? new AbortController().signal;
   const http = new HttpClient(config, options.fetcher);
   const adapter = new JiraChangeAdapter(() => config, http, async () => {}, options);
@@ -82,8 +83,10 @@ export async function verifyRecorded(proposalId: string, config: Config, options
         const current = await adapter.validate(saved.plan, context, "verify", saved);
         if (current.account !== saved.plan.account || current.site !== saved.plan.site || current.credentialIdentity !== saved.plan.credentialIdentity || current.issueId !== saved.plan.issueId || current.issueKey !== saved.plan.issueKey || current.projectKey !== saved.plan.projectKey) throw new IssueKeeperError("CONFLICT", "La identidad o destino no coincide con el recibo; no se modificará su verificación.");
          const verified = await adapter.verify(saved.plan, step, receipt, current.binding, context);
-         if (verified) {
-           signal.throwIfAborted(); saved = store.verified(proposalId, saved.execution.revision, step.id, undefined, typeof verified === "object" ? verified.updated : undefined);
+        if (verified) {
+          signal.throwIfAborted();
+          const evidence = typeof verified === "object" ? verified : undefined;
+          saved = store.verified(proposalId, saved.execution.revision, step.id, undefined, evidence?.updated, evidence);
         }
       }
       return operatorSummary(saved);

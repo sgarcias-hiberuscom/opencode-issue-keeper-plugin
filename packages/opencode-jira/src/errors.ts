@@ -21,6 +21,12 @@ export class IssueKeeperError extends Error {
   }
 }
 
+export class TicketChangedError extends IssueKeeperError {
+  constructor(readonly priorChangesPossible = false) {
+    super("CONFLICT", "Cambió el ticket desde que se preparó la propuesta; no se enviará otro paso.");
+  }
+}
+
 export function invalidResponse(): never {
   throw new IssueKeeperError("INVALID_RESPONSE", "Respuesta Jira no válida; compruebe API, permisos y versión.");
 }

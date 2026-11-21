@@ -3422,16 +3422,17 @@ de lectura local no equivale al de transmitir el fichero a Jira.
 ### 7.3. Página de confirmación
 
 **Servidor local.** El plugin mantiene un servidor HTTP propio en `127.0.0.1`, en un puerto aleatorio y dentro de su mismo
-proceso, activo sólo mientras haya confirmaciones pendientes. Para cada confirmación genera un enlace de un solo uso con un
+proceso, activo mientras haya confirmaciones pendientes o un aviso de cierre por entregar. Para cada confirmación genera un enlace de un solo uso con un
 token aleatorio de 256 bits y lo abre con `xdg-open`:
 
 1. `GET /open/<id>?t=<token>` canjea el token —que deja de ser válido— por una cookie `HttpOnly; SameSite=Strict; Path=/`
-   que caduca con la propuesta, y redirige con `303` a la vista. Reutilizar el enlace devuelve «Enlace no válido».
+   y redirige con `303` a la vista. Tras la caducidad, la cookie solo puede acceder al aviso de cierre durante un máximo de 45 segundos.
+   Reutilizar el enlace devuelve «Enlace no válido».
 2. `GET /view/<id>` con esa cookie sirve la página. Sin cookie válida, `403`.
 3. `POST /view/<id>/decision` registra la decisión sólo si llega con la cookie, el `csrf` de la página, la huella del plan
    (`hash`) igual a la guardada y un origen propio: `Origin` igual a `http://127.0.0.1:<puerto>`, o `Origin` `null` o ausente
    con `Sec-Fetch-Site: same-origin`. El cuerpo es `application/x-www-form-urlencoded` de 4 KiB como máximo. Una decisión
-   repetida o tardía responde «Propuesta no pendiente».
+   repetida o tardía responde «Esta propuesta ya no se puede confirmar».
 4. Toda petición debe llegar con `Host` exactamente igual a `127.0.0.1:<puerto>`, como defensa frente a rebinding DNS.
    Cualquier otra ruta o petición recibe `403`, `404` o `410` con una página de aviso, sin detalles internos.
 
@@ -3441,8 +3442,10 @@ base-uri 'none'; frame-ancestors 'none'`, `Cache-Control: no-store`, `Referrer-P
 va en línea. Los secretos se comparan en tiempo constante. **Ni la URL, ni el token, ni la cookie, ni el `csrf` llegan al
 modelo, a los resultados de las herramientas ni a los registros**; sólo se registran eventos (abierta, decidida, caducada…).
 
-Mientras la página espera, la herramienta revalida la frescura del ticket periódicamente. Si la propuesta caduca, se cancela la
-llamada o el ticket cambia, la confirmación se cierra y la página responde «Propuesta no pendiente». Si el navegador no se
+Mientras la página espera, la herramienta revalida la frescura del ticket periódicamente y vuelve a comprobarla al confirmar.
+Si caduca o una comprobación periódica invalida una vista ya abierta, deja de aceptar decisiones de inmediato y conserva durante un máximo
+de 45 segundos únicamente el aviso HTTP 410 «Esta propuesta ya no se puede confirmar» para esa misma sesión de navegador. Al entregarlo o agotar
+ese plazo, termina la llamada con el error de caducidad o validación correspondiente. Si el navegador no se
 puede abrir, la herramienta devuelve `CONFIRMATION_UNAVAILABLE` sin esperar. Cerrar la pestaña sin decidir no confirma ni
 rechaza: `jira_change_apply` con el mismo `proposalId`, mientras siga vigente, abre una página nueva con la misma vista.
 
@@ -4800,7 +4803,7 @@ para un problema de salud identificado, conservando antes la información de eje
 | `FORMAT_INVALID` / `FORMAT_NOT_SUPPORTED`                | Entrada inválida o elemento sin representación admitida                                | Corregir el contenido o pedir aceptación de una alternativa antes de preparar otro plan; no degradar silenciosamente. |
 | No se abre el navegador (`CONFIRMATION_UNAVAILABLE`)     | OpenCode en SSH, contenedor o servidor remoto, sin navegador gráfico o sin `xdg-open`   | Nada se envió. Usar OpenCode en un escritorio Linux con navegador en la misma máquina; comprobar que `xdg-open` abre una URL. |
 | La página dice «Enlace no válido»                       | Pestaña reutilizada, enlace ya canjeado o abierto por otro programa                    | No se confirmó nada. Si la propuesta sigue `prepared` y vigente, pedir que se vuelva a abrir: `jira_change_apply` abre una página nueva. |
-| La página dice «Propuesta no pendiente»                  | La propuesta ya se decidió, caducó, se canceló o el ticket cambió durante la espera     | Consultar el resultado devuelto por la herramienta; preparar otra propuesta sólo si el usuario lo pide. |
+| La página dice «Esta propuesta ya no se puede confirmar» | La propuesta ya se decidió, caducó, se canceló o el ticket cambió durante la espera     | Consultar el resultado devuelto por la herramienta; preparar otra propuesta sólo si el usuario lo pide. |
 | Se cerró la pestaña sin decidir                          | La herramienta sigue esperando hasta caducar o cancelarse                              | Pedir que se vuelva a abrir la confirmación antes de que caduque (`jira_change_apply`), o dejarla caducar sin enviar nada. |
 | `CONFIRMATION_REJECTED`                                  | La persona pulsó «Rechazar»                                                            | Nada se envió. No reintentar; preparar otra propuesta sólo si el usuario lo pide. |
 | `RESPONSE_TOO_LARGE` al preparar                         | La vista de confirmación supera 256 KiB                                                | Dividir el cambio (texto o lote de archivos) en otros más pequeños; la vista no se trunca. |

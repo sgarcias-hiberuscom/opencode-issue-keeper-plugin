@@ -629,7 +629,7 @@ cambio.
 >
 > **Plugin → resultado:** `CONFLICT`. El ticket cambió mientras se esperaba la confirmación. No se ha enviado nada.
 >
-> **Navegador → página de confirmación:** La página deja de admitir decisiones: «Propuesta no pendiente».
+> **Navegador → página de confirmación:** La página deja de admitir decisiones: «Esta propuesta ya no se puede confirmar».
 >
 > **Modelo:** IK-123 cambió mientras la confirmación estaba abierta, así que no he aplicado `P06-A`.
 > Voy a consultar el estado actual para mostrarte la diferencia.
@@ -949,7 +949,7 @@ La propuesta se preparó a las 09:01 y la página quedó abierta sin decisión.
 >
 > **Plugin → resultado:** `PROPOSAL_EXPIRED`; la validez terminaba a las 09:11 y no hubo decisión. Nada enviado.
 >
-> **Navegador → página de confirmación:** «Propuesta no pendiente».
+> **Navegador → página de confirmación:** «Esta propuesta ya no se puede confirmar».
 >
 > **Modelo:** La confirmación caducó sin que decidieras y el comentario no se ha publicado. Si todavía lo quieres, puedo
 > prepararlo de nuevo.

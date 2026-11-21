@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { ChangeConfirmation } from "../core/confirmation.js";
+import { TicketChangedError } from "../errors.js";
 import { confirmationNotice, confirmationPage } from "./page.js";
 
 type Decision = "once" | "reject" | "expired" | "aborted" | "unavailable";
@@ -11,10 +12,19 @@ interface Request {
   validate: () => Promise<void>;
   scope?: string;
 }
-interface Ports { open: (url: string) => Promise<boolean>; now: () => number; random: (bytes: number) => Buffer }
+interface Ports { open: (url: string) => Promise<boolean>; now: () => number; random: (bytes: number) => Buffer; noticeMs: number }
 interface Entry extends Request {
-  launch?: string; session: string; csrf: string; until: number;
-  finish: (decision: Decision, error?: { cause: unknown }) => void;
+  launch?: string; session: string; csrf: string; until: number; viewed: boolean;
+  finish: (decision: Decision, error?: { cause: unknown }, notifyBrowser?: boolean) => void;
+}
+interface ClosedNotice { session: string; message: string; release: () => void }
+const expiredMessage = "El plazo para confirmar ha caducado. No se registró ninguna decisión en esta página.";
+
+function closedMessage(cause?: unknown): string {
+  if (!(cause instanceof TicketChangedError)) return "Consulta el resultado en OpenCode.";
+  return cause.priorChangesPossible
+    ? "El ticket cambió después de preparar la propuesta. No se envió ningún paso adicional. Consulta el estado en OpenCode."
+    : "El ticket cambió después de preparar la propuesta. No se aplicó ningún cambio de esta propuesta.";
 }
 
 function openBrowser(url: string): Promise<boolean> {
@@ -59,11 +69,12 @@ export class ConfirmationServer {
   private readonly ports: Ports;
   private readonly pending = new Map<string, Entry>();
   private readonly closedIds = new Set<string>();
+  private readonly notices = new Map<string, ClosedNotice>();
   private listener?: { server: Server; origin: Promise<string> };
   private disposed = false;
 
   constructor(ports: Partial<Ports> = {}) {
-    this.ports = { open: openBrowser, now: Date.now, random: randomBytes, ...ports };
+    this.ports = { open: openBrowser, now: Date.now, random: randomBytes, noticeMs: 45_000, ...ports };
   }
 
   request(input: Request): Promise<Decision> {
@@ -76,25 +87,38 @@ export class ConfirmationServer {
       let timer: ReturnType<typeof setTimeout>;
       let expiry: ReturnType<typeof setTimeout>;
       const abort = () => entry.finish("aborted");
-      const entry: Entry = { ...input, until, launch: this.token(32), session: this.token(32), csrf: this.token(32), finish: (decision, error) => {
+      const entry: Entry = { ...input, until, launch: this.token(32), session: this.token(32), csrf: this.token(32), viewed: false, finish: (decision, error, notifyBrowser) => {
         if (!this.pending.delete(id)) return;
         this.closedIds.add(id);
         clearTimeout(timer);
         clearTimeout(expiry);
         input.signal.removeEventListener("abort", abort);
-        if (error) reject(error.cause); else resolve(decision);
-        if (this.pending.size === 0) this.stop();
+        const settle = () => {
+          if (error) reject(error.cause); else resolve(decision);
+          if (!this.pending.size && !this.notices.size) this.stop();
+        };
+        if (notifyBrowser && entry.viewed && !this.disposed && !input.signal.aborted) {
+          const release = () => {
+            if (!this.notices.delete(id)) return;
+            clearTimeout(timeout);
+            input.signal.removeEventListener("abort", release);
+            settle();
+          };
+          const timeout = setTimeout(release, this.ports.noticeMs);
+          this.notices.set(id, { session: entry.session, message: decision === "expired" ? expiredMessage : closedMessage(error?.cause), release });
+          input.signal.addEventListener("abort", release, { once: true });
+        } else settle();
       } };
       const check = async () => {
-        if (until <= this.ports.now()) return entry.finish("expired");
+        if (until <= this.ports.now()) return entry.finish("expired", undefined, true);
         try { await input.validate(); }
-        catch (cause) { return entry.finish("aborted", { cause }); }
+        catch (cause) { return entry.finish("aborted", { cause }, true); }
         if (this.pending.has(id)) schedule();
       };
       const schedule = () => { timer = setTimeout(() => void check(), 1000); };
       this.pending.set(id, entry);
       input.signal.addEventListener("abort", abort, { once: true });
-      expiry = setTimeout(() => entry.finish("expired"), Math.max(0, until - this.ports.now()));
+      expiry = setTimeout(() => entry.finish("expired", undefined, true), Math.max(0, until - this.ports.now()));
       schedule();
       this.launch(id, entry);
     });
@@ -108,6 +132,7 @@ export class ConfirmationServer {
       entry.launch = this.token(32);
       entry.session = this.token(32);
       entry.csrf = this.token(32);
+      entry.viewed = false;
       this.launch(id, entry);
       return "opened";
     }
@@ -127,6 +152,7 @@ export class ConfirmationServer {
   close(): void {
     this.disposed = true;
     for (const entry of this.pending.values()) entry.finish("aborted");
+    for (const notice of this.notices.values()) notice.release();
     this.stop();
   }
 
@@ -162,7 +188,7 @@ export class ConfirmationServer {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
     const invalid = (code: number) => reply(res, code, confirmationNotice("invalid", "Solicitud no válida."));
-    const closed = () => reply(res, 410, confirmationNotice("closed", "La propuesta ya no espera una decisión."));
+    const closed = (message = closedMessage()) => reply(res, 410, confirmationNotice("closed", message));
     const host = `127.0.0.1:${(server.address() as AddressInfo | null)?.port}`;
     const origin = `http://${host}`;
     if (req.headers.host !== host) return invalid(403);
@@ -171,31 +197,64 @@ export class ConfirmationServer {
     const match = /^\/(open|view)\/([\w-]+)(\/decision)?$/.exec(url.pathname);
     if (!match) return invalid(404);
     const [, route, id, action] = match as unknown as [string, string, string, string | undefined];
+    const cookies = req.headers.cookie?.split(";").map((part) => part.trim()).filter((part) => part.startsWith("ik="));
+    const session = cookies?.length === 1 ? cookies[0]!.slice(3) : undefined;
+    const source = req.headers.origin;
+    const sameOrigin = source === origin || (source === undefined || source === "null") && req.headers["sec-fetch-site"] === "same-origin";
+    const retired = () => {
+      const notice = this.notices.get(id);
+      if (!notice) return route === "view" && this.closedIds.has(id) ? closed() : invalid(404);
+      if (route !== "view" || !(req.method === "GET" && !action || req.method === "POST" && action)) return invalid(404);
+      if (!equal(session, notice.session) || req.method === "POST" && !sameOrigin) return invalid(403);
+      res.once("finish", notice.release);
+      return closed(notice.message);
+    };
     const entry = this.pending.get(id);
-    if (!entry) return route === "view" && this.closedIds.has(id) ? closed() : invalid(404);
-    if (entry.until <= this.ports.now()) { closed(); return entry.finish("expired"); }
+    if (!entry) return retired();
+    const expire = () => { closed(expiredMessage); entry.finish("expired"); };
     if (route === "open" && req.method === "GET" && !action) {
       if (!entry.launch || url.searchParams.getAll("t").length !== 1 || !equal(url.searchParams.get("t"), entry.launch)) return invalid(404);
+      if (entry.until <= this.ports.now()) return expire();
       entry.launch = undefined;
-      res.writeHead(303, { Location: `/view/${id}`, "Set-Cookie": `ik=${entry.session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.ceil((entry.until - this.ports.now()) / 1000)}` });
+      const maxAge = Math.ceil((entry.until + this.ports.noticeMs - this.ports.now()) / 1000);
+      res.writeHead(303, { Location: `/view/${id}`, "Set-Cookie": `ik=${entry.session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}` });
       res.end();
       return;
     }
     if (route !== "view") return invalid(404);
-    const cookies = req.headers.cookie?.split(";").map((part) => part.trim()).filter((part) => part.startsWith("ik="));
-    if (entry.launch || cookies?.length !== 1 || !equal(cookies[0]!.slice(3), entry.session)) return invalid(403);
-    if (req.method === "GET" && !action) return reply(res, 200, confirmationPage({ ...entry.confirmation, expiresAt: entry.expiresAt, csrf: entry.csrf, tool: entry.tool, viewId: id }));
+    if (entry.launch || !equal(session, entry.session)) return invalid(403);
+    if (entry.until <= this.ports.now()) {
+      if (!(req.method === "GET" && !action || req.method === "POST" && action)) return invalid(404);
+      if (req.method === "POST" && !sameOrigin) return invalid(403);
+      return expire();
+    }
+    if (req.method === "GET" && !action) {
+      entry.viewed = true;
+      return reply(res, 200, confirmationPage({ ...entry.confirmation, expiresAt: entry.expiresAt, csrf: entry.csrf, tool: entry.tool, viewId: id }));
+    }
     if (req.method !== "POST" || !action) return invalid(404);
-    const source = req.headers.origin;
-    if (source !== origin && !((source === undefined || source === "null") && req.headers["sec-fetch-site"] === "same-origin")) return invalid(403);
+    if (!sameOrigin) return invalid(403);
     if (req.headers["content-type"]?.split(";")[0] !== "application/x-www-form-urlencoded" || Number(req.headers["content-length"]) > 4096) return invalid(400);
     const fields = await form(req);
-    if (this.pending.get(id) !== entry) return closed();
-    if (entry.until <= this.ports.now()) { closed(); return entry.finish("expired"); }
+    if (this.pending.get(id) !== entry) return retired();
+    if (entry.until <= this.ports.now()) return expire();
     if (!fields || [...fields].length !== 3 || ["decision", "csrf", "hash"].some((name) => fields.getAll(name).length !== 1)) return invalid(400);
     if (!equal(fields.get("csrf"), entry.csrf) || !equal(fields.get("hash"), entry.confirmation.payloadHash)) return invalid(403);
     const decision = fields.get("decision");
     if (decision !== "once" && decision !== "reject") return invalid(400);
+    if (decision === "once") {
+      try { await entry.validate(); }
+      catch (cause) {
+        if (this.pending.get(id) !== entry) return retired();
+        if (entry.launch || !equal(session, entry.session)) return invalid(403);
+        if (entry.until <= this.ports.now()) return expire();
+        closed(closedMessage(cause));
+        return entry.finish("aborted", { cause });
+      }
+      if (this.pending.get(id) !== entry) return retired();
+      if (entry.until <= this.ports.now()) return expire();
+    }
+    if (entry.launch || !equal(session, entry.session)) return invalid(403);
     reply(res, 200, decision === "once" ? confirmationNotice("confirmed", "La decisión se ha registrado. Consulta el resultado en OpenCode.") : confirmationNotice("rejected", "No se enviará el cambio."));
     entry.finish(decision);
   }

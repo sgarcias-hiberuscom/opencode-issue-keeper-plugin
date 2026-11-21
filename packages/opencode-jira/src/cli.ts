@@ -58,9 +58,12 @@ export async function main(args = process.argv.slice(2), io: InstallerIO = {
     }
     if (command === "verify") {
       if (!stdin.isTTY || !stdout.isTTY) throw new IssueKeeperError("FORBIDDEN", "La comprobación operativa requiere una terminal local.");
-      io.print(JSON.stringify(await verifyRecorded(proposalId!, await installedConfiguration(), { authorizeDownload: async (plan, id) => {
-        if (!await io.accept(`Verificar SHA-256 remoto de ${plan.account}/issue/${plan.issueKey}/attachment/${id}. Se descargarán bytes para hash, sin guardarlos ni abrirlos; no se enviarán mutaciones.`)) throw new IssueKeeperError("FORBIDDEN", "Descarga de verificación no autorizada.");
-      } }), null, 2)); return 0;
+      io.print(JSON.stringify(await verifyRecorded(proposalId!, await installedConfiguration(), {
+        authorizeDownload: async (plan, id) => {
+          if (!await io.accept(`Verificar SHA-256 remoto de ${plan.account}/issue/${plan.issueKey}/attachment/${id}. Se descargarán bytes para hash, sin guardarlos ni abrirlos; no se enviarán mutaciones.`)) throw new IssueKeeperError("FORBIDDEN", "Descarga de verificación no autorizada.");
+        },
+        authorizeJsmRename: async (plan, renames) => io.accept(`Jira añadió el UUID temporal a los nombres publicados en ${plan.issueKey}:\n${renames.map(({ from, to }) => `  ${JSON.stringify(from)} → ${JSON.stringify(to)}`).join("\n")}\nEl comentario, la audiencia y los SHA-256 coinciden. ¿Aceptar estos nombres para verificar el recibo existente? No se reenviará nada.`),
+      }), null, 2)); return 0;
     }
     if (command === "check") return await check(io);
     if (command === "install") await install(source!, io);
