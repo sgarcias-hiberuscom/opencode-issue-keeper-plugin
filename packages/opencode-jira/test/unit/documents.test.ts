@@ -1,5 +1,7 @@
-import { readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import type { Nodes } from "mdast";
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { describe, expect, it } from "vitest";
 import { parse } from "jsonc-parser";
 import { z } from "zod";
@@ -8,6 +10,7 @@ import { baseOptions, basePermissions } from "../../src/defaults.js";
 
 const spec = new URL("../../../../doc/plugin-jira-opencode.md", import.meta.url);
 const manual = new URL("../../../../MANUAL-USUARIO.md", import.meta.url);
+const readme = new URL("../../../../README.md", import.meta.url);
 const specificationTest = it.skipIf(!existsSync(spec));
 async function blockAfter(marker: string, language: string, document = spec) {
   const text = await readFile(document, "utf8");
@@ -49,6 +52,21 @@ describe("[4.4][E00][CF-01] shared defaults and literal templates", () => {
     expect(confirmation?.match(/!\[[^\]]+\]\(([^)]+)\)/)?.[1]).toBe(screenshot);
     const image = await readFile(new URL(screenshot, manual));
     expect(image.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+  });
+  it("links the repository README to the manual, license, changelog and existing files", async () => {
+    const links = new Set<string>();
+    function collectLinks(node: Nodes): void {
+      if (node.type === "link" || node.type === "image" || node.type === "definition") links.add(node.url);
+      if ("children" in node) for (const child of node.children) collectLinks(child);
+    }
+    collectLinks(fromMarkdown(await readFile(readme, "utf8")));
+    for (const required of ["MANUAL-USUARIO.md", "packages/opencode-jira/LICENSE", "packages/opencode-jira/CHANGELOG.md"]) {
+      expect(links).toContain(required);
+    }
+    for (const link of links) {
+      if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(link)) continue;
+      expect((await stat(new URL(link, readme))).isFile(), link).toBe(true);
+    }
   });
   specificationTest("keeps the parser, defaults and specification base identical", async () => {
     const base = parse(await blockAfter("#### Configuración base generada", "jsonc"));

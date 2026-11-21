@@ -104,7 +104,7 @@ describe("[6.9][E00][IN-02] isolated global installer", () => {
   });
 
   it("[8.1][8.5] refuses a foreign launcher and preserves a modified managed launcher", async () => {
-    await mkdir(dirname(paths.launcher), { recursive: true });
+    await mkdir(dirname(paths.launcher), { recursive: true, mode: 0o755 });
     await writeFile(paths.launcher, "foreign");
     await expect(runInstall()).rejects.toThrow("Existe otro issuekeeper-jira");
     expect(io.accept).not.toHaveBeenCalled();
