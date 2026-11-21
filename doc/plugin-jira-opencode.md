@@ -4933,9 +4933,10 @@ Este plan define el alcance y sus dependencias; el
 [README del paquete](../packages/opencode-jira/README.md#alcance-de-la-implementación) documenta las capacidades y límites
 del código disponible. La existencia de un módulo, un comando o una prueba simulada no acredita por sí sola el cierre de una fase.
 
-Para cada hito se conservarán evidencias sanitizadas de las pruebas ejecutadas, resultados y limitaciones, con referencia
-a los requisitos y a los [escenarios E00–E15](plugin-jira-opencode-escenarios.md#6-relación-con-la-especificación).
-No registrar tokens ni datos personales innecesarios. Una comprobación pendiente no se contará como superada.
+Los resultados y límites de la validación se documentan en el [changelog](../packages/opencode-jira/CHANGELOG.md) y la
+[matriz de compatibilidad](../packages/opencode-jira/COMPATIBILITY.md), con referencia a los requisitos y a los
+[escenarios E00–E15](plugin-jira-opencode-escenarios.md#6-relación-con-la-especificación). No registrar tokens ni datos
+personales innecesarios. Una comprobación pendiente no se contará como superada.
 
 ### Fase 1 — Base y lectura
 
@@ -4981,8 +4982,8 @@ No registrar preparación/aplicación de cambios ni otra vía operativa de mutac
   sobrescrituras. Cubrir los destinos y redirecciones de 5.10 admitidos por el despliegue, rechazando los no validados.
 - Superar los casos de 10.6 correspondientes a los orígenes locales, incluidas interrupciones y conservación de instrucciones,
   permisos y archivos del usuario. Comprobar carga global e instrucciones desde dos proyectos y con dos modelos con herramientas.
-- Conservar informes de mocks e integración real por separado, recibos de descargas, diagnósticos seguros y resultados de
-  instalación/carga. Relacionar la cobertura con E00–E04 y E13.
+- Relacionar la cobertura de lectura, descargas, diagnósticos e instalación/carga con E00–E04 y E13, distinguiendo pruebas
+  simuladas de integración real.
 
 **Salida:** lectura y descarga verificadas, resolución contextual de candidatos y base global utilizable sin cuentas o con
 perfiles reales configurados. Los criterios de 10.5 aplicables a estas capacidades deben estar satisfechos antes de cerrar la fase;
@@ -5041,8 +5042,8 @@ No exponer escritura HTTP genérica, carga directa ni una herramienta ficticia d
   `@Nombre` visible. Comprobar interno/público con las identidades correspondientes y distinguir publicación de notificación.
 - Simular y reconciliar respuesta perdida, reinicio durante envío, fases temporales JSM y lotes parciales según 11.4.
   Comprobar retención tras caducidad, sin modificar el plan ni reenviar pasos confirmados.
-- Conservar matriz de formato/menciones, vistas de confirmación ficticias o sanitizadas, decisiones de permiso y de la página, IDs/recibos de pruebas,
-  verificaciones remotas y resultados de recuperación. Relacionar la cobertura con E05–E12 y E14–E15.
+- Relacionar la cobertura de formato, menciones, permisos, confirmación, verificación remota y recuperación con E05–E12
+  y E14–E15.
 
 **Salida:** todos los tipos de escritura y transferencia obligatorios disponibles con controles y recuperación verificables.
 Las notas internas, respuestas públicas, archivos, menciones y contenido enriquecido forman parte de este cierre. Deben
@@ -5076,12 +5077,13 @@ no justifica posponer la confirmación en el navegador, el aislamiento de audien
 **Pruebas y evidencias de cierre**
 
 - Ejecutar la campaña completa de la sección 10: pruebas unitarias, HTTP, Jira autorizado, OpenCode/modelos e instalador.
-  Aportar informes y evidencias de todos los criterios obligatorios de 10.5, no sólo de empaquetado o instalación.
+  Documentar la validación de todos los criterios obligatorios de 10.5, no sólo de empaquetado o instalación.
 - Repetir recorridos E00–E15 relevantes en las combinaciones declaradas, con regresión de seguridad, resultados parciales,
   cambios concurrentes y recuperación. Mantener los fallos simulados separados de las pruebas contra Jira real.
 - Comprobar desde distintos proyectos una instalación limpia sin dependencia del repositorio; preservar personalizaciones y
   datos al actualizar/desinstalar y demostrar recuperación sin sobrescribir trabajo concurrente.
-- Conservar resultados de compatibilidad, revisión del contenido distribuido y documentación operativa sanitizada.
+- Documentar los resultados de compatibilidad y de la revisión del paquete; mantener actualizada la documentación operativa
+  sin exponer datos privados.
 
 **Salida:** paquete distribuible en el ámbito autorizado, con matriz de compatibilidad y evidencias de cumplimiento del
 conjunto obligatorio de 10.5, incluidas las pruebas de 10.6. No declarar terminado el producto con un requisito obligatorio
@@ -5104,7 +5106,7 @@ compatibilidad y condiciones de distribución del nuevo ámbito antes de habilit
 - Servidor MCP para reutilizar el núcleo desde otros asistentes. No es necesario para ofrecer herramientas a los modelos de OpenCode.
 
 **Pruebas y evidencias de cierre:** para cada extensión, definir criterios específicos y repetir las pruebas obligatorias
-afectadas de la sección 10, aportando evidencia de compatibilidad, permisos, identidad y recuperación. No rebajar contratos
+afectadas de la sección 10, documentando los resultados de compatibilidad, permisos, identidad y recuperación. No rebajar contratos
 de seguridad ni fingir capacidades equivalentes entre plataformas.
 
 **Salida:** cada extensión seleccionada se entrega con su alcance y validación propios; no modifica la obligatoriedad de los
