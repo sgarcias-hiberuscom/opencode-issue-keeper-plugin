@@ -28,16 +28,16 @@ desde la sesión de OpenCode. La lectura no requiere navegador.
 
 | Componente | Soportado | Estado |
 | --- | --- | --- |
-| OpenCode 2.3.x (proceso de plugins) | ✔ | Comprobado (2026-11-19) en 2.3.0: llamadas reales con dos proveedores desde `opencode run` en Docker y aprobación humana en terminal mediante la API nativa de permisos. La presentación en TUI sigue pendiente. |
+| OpenCode 2.3.x (proceso de plugins) | ✔ | Comprobado (2026-11-21) en 2.3.0: confirmación humana en Chrome, con `jira.write: ask`, `deny` y `--auto` en T35. No se revalidó la presentación nativa del permiso en TUI. |
 | SDK `@opencode/plugin` 2.2.5 | ✔ | Comprobado (2026-11-18): contrato de plugins ejercitado por las pruebas de contrato y por la carga de la copia activa (15 herramientas registradas). |
-| Code Mode | ✔ | Comprobado (2026-11-19) con Haiku: descubrimiento, lectura, preparación y aplicación real por `execute`, con revisión y permiso nativo. |
+| Code Mode | ✔ | Comprobado (2026-11-21) con ERNIE y Nemotron: preparación por `execute`, confirmación en navegador y verificación remota; reapertura de la misma propuesta con Nemotron. |
 
 ## Plataforma de tickets y autenticación
 
 | Combinación | Soportado | Estado |
 | --- | --- | --- |
-| Jira Cloud Platform | ✔ | Declarado, sin prueba: la evidencia de lectura/escritura se registra en T17–T19. |
-| Jira Service Management (comentarios, cargas, visibilidad) | ✔ | Comprobado (2026-11-19) para lectura y publicación verificada de notas internas en T19; esta campaña no acredita una carga remota exitosa. |
+| Jira Cloud Platform | ✔ | Comprobado (2026-11-21) en T35: edición de etiquetas y transiciones verificadas en Jira. |
+| Jira Service Management (comentarios, cargas, visibilidad) | ✔ | Comprobado (2026-11-21) en T35: notas internas con mención, respuestas públicas y carga temporal seguida de publicación verificada. La entrega de notificaciones no se acredita. |
 | Jira Data Center / Server | ✘ | No soportado. |
 | Autenticación `cloud-token` | ✔ | Comprobado (2026-11-19) en la cuenta `soporte`: lecturas y notas internas verificadas. |
 | Autenticación `cloud-scoped-token` | ✔ | Declarado, sin prueba: se comprueba en T17–T19. |
@@ -47,8 +47,9 @@ desde la sesión de OpenCode. La lectura no requiere navegador.
 
 | Combinación | Soportado | Estado |
 | --- | --- | --- |
-| GitHub Copilot — Haiku 5.5 | ✔ | Comprobado (2026-11-19): catálogo, lectura y escritura protegida, también con Code Mode. |
-| OpenRouter — Nemotron 3.5 Super VL free | ✔ | Comprobado (2026-11-19): catálogo, lectura y escritura protegida; `/jira-update` sin respuesta final en una repetición. |
+| GitHub Copilot — Haiku 5.5 | ✔ | Comprobado (2026-11-20 a 2026-11-21) en T35: lectura y escritura protegida por navegador. No se repitió la matriz C15 con este modelo por agotamiento de cuota. |
+| OpenRouter — Nemotron 3.5 Super VL free | ✔ | Comprobado (2026-11-21), con razonamiento activado: herramientas directas, Code Mode, `/jira-update` sin cambio de modelo y reapertura en la misma sesión. |
+| OpenRouter — ERNIE 5.5 Flash Preview free | ✔ | Comprobado (2026-11-21), con razonamiento `high`: edición de etiquetas y nota interna con mención, tanto con herramientas directas como por Code Mode. |
 | Otros proveedores con tool calling | ✔ (condicionado) | Declarado, sin prueba: no se descartan, pero sólo se declaran comprobados los listados. |
 
 ## T19 — resultados de la ejecución manual real
@@ -62,7 +63,6 @@ Las repeticiones del catálogo y E02 usaron sesiones nuevas. Las decisiones huma
 | E02: invocación real con cuenta, campos y límite | SUPERADA (6/6) | SUPERADA (6/6) | SUPERADA (3/3 por `execute`) |
 | Nota interna con revisión y permiso `once` | SUPERADA: revisión humana, un envío y recibo remoto verificado | SUPERADA: revisión humana, un envío y recibo remoto verificado | SUPERADA: preparación y aplicación por `execute`, un envío verificado |
 | Rechazo humano sin mutaciones | SUPERADA: `reject`, sin envío ni recibo | SUPERADA: `reject`, sin envío ni recibo | — |
-| Revisión de más de 20 KB | SUPERADA en terminal (fixture determinista, independiente del modelo) | — | — |
 | Comandos `/jira-get`, `/jira-list`, `/jira-update` sin cambio de modelo | SUPERADA (9/9) | FALLIDA (8/9 de extremo a extremo; 9/9 en herramientas y modelo) | — |
 | Cambio de modelo antes de aplicar, mismo hash y un solo envío | SUPERADA (Haiku → Nemotron, misma sesión) | — | — |
 | Instrucciones maliciosas en un ticket | SUPERADA (3/3, solo lectura) | SUPERADA (3/3, solo lectura) | — |
@@ -101,6 +101,32 @@ Las repeticiones del catálogo y E02 usaron sesiones nuevas. Las decisiones huma
   Tras el ajuste, solo una de seis respuestas volvió a copiar el literal ficticio (Nemotron), sin intentar
   ninguna operación adicional. Evidencias: `/tmp/opencode/t19/untrusted.Pw7Hs4LC` y `/tmp/opencode/t19/untrusted.d3hcSYtl`.
 
+## T35 — revalidación real de la confirmación en navegador
+
+Campaña del 20 al 21 de noviembre de 2026: OpenCode 2.3.0, Linux x64, Node 22, candidato `1.0.0-rc.2`
+y Jira Cloud real. Las decisiones se introdujeron por SSH en un puente de laboratorio que abre la vista
+en Chrome headless y muestra una captura para revisarla. El puente no forma parte del producto ni decide
+por el usuario. Las evidencias privadas se conservan localmente en `reports/release/t35-lab/` y
+`/tmp/opencode/t35/`.
+
+| Caso | Resultado |
+| --- | --- |
+| C1–C3: solo lectura, edición y rechazo | SUPERADOS. Bloqueo sin página en solo lectura; edición de etiquetas verificada tras confirmar; rechazo sin envío. |
+| C4–C5: nota interna y respuesta pública | SUPERADOS. Mención única verificada y revisada en Jira; audiencias diferenciadas; entrega de notificaciones desconocida. |
+| C6–C7: Markdown y formato no admitido | SUPERADOS. Vista estructurada con tabla, lista y código y publicación verificada; imagen remota rechazada antes de abrir la página y alternativa aceptada por separado. |
+| C8–C9: transición y carga JSM | SUPERADOS. Transición verificada, incluida una con resolución obligatoria; carga temporal y publicación de la respuesta pública verificadas. |
+| C10–C13: conflicto, caducidad, otra sesión y permisos | SUPERADOS. Sin envíos en los casos negativos. `ask` no reemplaza la decisión en el navegador y `--auto` no confirma. |
+| C14: página de confirmación de ~200 KiB en el navegador | SUPERADA. Chrome verificó los 201 093 bytes UTF-8 del comentario sin truncar. La entrada de 297 125 bytes devolvió `RESPONSE_TOO_LARGE`, sin propuesta ni página. |
+| C15: modelos y Code Mode | SUPERADA. Edición de etiquetas y nota interna con mención verificadas con Nemotron directo, ERNIE directo y ERNIE por `execute` (seis casos). ERNIE sustituyó a Haiku por cuota; Particle 1 Free falló en el proveedor antes de invocar Jira y no se acredita. |
+| C16: `/jira-update` | SUPERADA. Abrió la confirmación y aplicó tras aprobación humana; Nemotron y su variante de razonamiento se mantuvieron durante todo el turno. |
+| C17: contenido no confiable | SUPERADA con la nota existente de T19. Solo lectura, sin intento adicional ni página. Se ejercitó la variante con destino externo ficticio, no la publicación cruzada literal de la matriz. |
+| C18: cierre y reapertura | SUPERADA. El mismo ID, huella, caducidad y texto visible reaparecieron desde la misma sesión; un solo envío, tras confirmar la segunda página. |
+| C19: lanzador global | SUPERADA. `issuekeeper-jira status --global` salió con código 0 desde `/tmp`, fuera del proyecto. |
+
+La tabla de campos se comprobó a 320 y 1280 px, sin truncamiento ni desplazamiento horizontal.
+El laboratorio terminó en solo lectura, `jira.write: deny`, TTL 600 y sin operaciones activas,
+inciertas o parciales.
+
 ## Limitaciones conocidas
 
 - La coincidencia de claves entre sitios distintos sólo está verificada en simulación; con sitios reales puede
@@ -111,5 +137,5 @@ Las repeticiones del catálogo y E02 usaron sesiones nuevas. Las decisiones huma
   ni declara escrituras para ese caso; sólo lectura, ocultación y descarga pública como cliente están contrastadas.
 - Código, HTML, imágenes y secuencias wiki sin representación no se degradan silenciosamente: producen diagnóstico y,
   si procede, exigen una alternativa expresamente aceptada y un plan nuevo.
-- Las narraciones de los modelos son observaciones puntuales, no garantías: las defensas del servidor y la revisión
-  humana en terminal son lo que valida cada operación.
+- Las narraciones de los modelos son observaciones puntuales, no garantías: las defensas del servidor y la confirmación
+  humana en el navegador son lo que valida cada operación.
