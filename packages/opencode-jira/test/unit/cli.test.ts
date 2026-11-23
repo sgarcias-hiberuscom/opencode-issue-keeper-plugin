@@ -14,6 +14,13 @@ vi.mock("../../src/installer/index.js", () => ({
 import { main, parseArguments } from "../../src/cli.js";
 
 beforeEach(() => { state.error = undefined; });
+describe("project initialization arguments", () => {
+  it("accepts init as a local command without options", () => {
+    expect(parseArguments(["init"])).toEqual({ command: "init", source: undefined });
+    expect(() => parseArguments(["init", "--global"])).toThrow("init no admite otros argumentos.");
+    expect(() => parseArguments(["--init"])).toThrow("Uso:");
+  });
+});
 describe("safe CLI diagnostics", () => {
   it("reports controlled configuration diagnostics", async () => {
     state.error = new IssueKeeperError("CONFIG_INVALID", "Configuración inválida en: http.timeoutMs.");

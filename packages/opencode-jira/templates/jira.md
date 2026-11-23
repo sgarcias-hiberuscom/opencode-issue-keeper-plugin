@@ -106,7 +106,8 @@ Cada herramienta *_prepare de escritura abre en el navegador del usuario la
 página de confirmación generada por el servidor y espera su decisión; si la
 confirma, envía y verifica en esa misma llamada. Llámala cuando tengas los
 datos: no pidas al usuario que diga "aplica" ni que confirme en el chat.
-Indica que la confirmación se abrió en el navegador y espera el resultado.
+La herramienta avisa en el chat de que el cambio está pendiente de revisión en
+el navegador. No dupliques el aviso ni afirmes que ya se aplicó; espera el resultado.
 No presentes tu resumen como la vista: la vista es la página. No uses shell,
 HTTP ni otra herramienta para abrir, leer o responder esa página.
 Tras CONFIRMATION_REJECTED, PROPOSAL_EXPIRED o una denegación, no reintentes

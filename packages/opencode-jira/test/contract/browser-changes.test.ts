@@ -22,8 +22,10 @@ it.each([
   let opened = 0;
   let displayed = "";
   let posted: Promise<Response> | undefined;
+  let noticesAtOpen = 0;
   const confirmation = new ConfirmationServer({ open: async (launch) => {
     opened++;
+    noticesAtOpen = harness.synthetic.mock.calls.length;
     if (decision === "unavailable") return false;
     const origin = new URL(launch).origin;
     const redirect = await fetch(launch, { redirect: "manual" });
@@ -56,6 +58,14 @@ it.each([
       } else expect(result).toMatchObject({ ok: false, error: { code: decision === "reject" ? "CONFIRMATION_REJECTED" : "CONFIRMATION_UNAVAILABLE" } });
     }
     expect(opened).toBe(decision === "denied" ? 0 : 1);
+    if (decision === "denied") expect(harness.synthetic).not.toHaveBeenCalled();
+    else {
+      expect(noticesAtOpen).toBe(1);
+      expect(harness.synthetic).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        sessionID: "session-1", description: "Cambio pendiente de revisión en el navegador.", resume: false,
+        text: expect.stringContaining("No hace falta responder en el chat"),
+      }), expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    }
     expect(f.ledger).toHaveLength(decision === "once" ? 1 : 0);
     if (decision === "once" || decision === "reject") {
       expect(displayed).toContain(visible);
@@ -123,6 +133,7 @@ it("[7.2] withdraws the exact pending native request when cancelled before the b
     abort.abort();
     await rejected;
     expect(harness.reply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ requestID: "mine", decision: "reject" }));
+    expect(harness.synthetic).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
     expect(f.ledger).toHaveLength(0);
   } finally { confirmation.close(); await harness.close(); await f.close(); await rm(f.root, { recursive: true, force: true }); }

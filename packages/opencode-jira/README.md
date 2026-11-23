@@ -204,6 +204,9 @@ comportamiento no cambia.
 `jira.write` se evalúa antes de abrir la página para el recurso exacto
 `alias/issue/KEY/change/tipo/audiencia/hash`. `deny` bloquea; `ask` pregunta
 primero en OpenCode; `allow` (el valor por defecto) abre la página directamente.
+Una vez permitido y revalidado el cambio, la herramienta muestra en el chat
+«Cambio pendiente de revisión en el navegador.» antes de abrir la página. El
+aviso es informativo y no requiere respuesta en el chat.
 Ni `allow`, ni un permiso guardado, ni `--auto` sustituyen el botón.
 
 `status` no transmite. `verify`, también desde terminal local, sólo comprueba por
@@ -435,6 +438,9 @@ temporal exclusivo 0600, streaming con tamaño/SHA-256, publicación sin sobresc
 y limpieza sólo del temporal propio. El recibo incluye sitio, vía, nombre remoto,
 MIME, audiencia y ruta relativa del servidor. No abre ni entrega bytes al modelo.
 `downloadDir` y `uploadRoots` deben estar dentro de la ubicación, fuera de secretos.
+Desde la carpeta del proyecto, `issuekeeper-jira init` prepara las rutas predeterminadas
+`.issuekeeper/exports` y `.issuekeeper/downloads` con modo `0700` y añade a `.gitignore`
+las que no estén ya ignoradas. No conecta con Jira ni cambia OpenCode.
 
 Platform pide `redirect=false` y la transferencia acepta cualquier MIME binario.
 JSON rechaza todo 3xx. Una descarga admite un único salto HTTPS al origen exacto

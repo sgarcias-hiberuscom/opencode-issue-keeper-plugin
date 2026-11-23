@@ -220,7 +220,7 @@
         },
         "uploadRoots": {
           "default": [
-            "./exports"
+            ".issuekeeper/exports"
           ],
           "minItems": 1,
           "maxItems": 10,

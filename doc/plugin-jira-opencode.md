@@ -641,7 +641,7 @@ del servidor y los valores globales coinciden con los predeterminados internos d
         },
         "attachments": {
           "enabled": true,
-          "uploadRoots": ["./exports"],
+          "uploadRoots": [".issuekeeper/exports"],
           "downloadDir": ".issuekeeper/downloads",
           "maxFileBytes": 20971520,
           "maxBatchBytes": 52428800,
@@ -660,7 +660,7 @@ del servidor y los valores globales coinciden con los predeterminados internos d
     { "action": "jira.read", "resource": "*", "effect": "ask" },
     { "action": "jira.write", "resource": "*", "effect": "allow" },
     { "action": "jira.download", "resource": "*", "effect": "ask" },
-    { "action": "read", "resource": "exports/*", "effect": "ask" },
+    { "action": "read", "resource": ".issuekeeper/exports/*", "effect": "ask" },
     { "action": "edit", "resource": ".issuekeeper/downloads/*", "effect": "ask" }
   ]
 }
@@ -751,7 +751,7 @@ Se muestra una configuración global con la ruta de copia inmutable administrada
         },
         "attachments": {
           "enabled": true,
-          "uploadRoots": ["./exports"],
+          "uploadRoots": [".issuekeeper/exports"],
           "downloadDir": ".issuekeeper/downloads",
           "maxFileBytes": 20971520,
           "maxBatchBytes": 52428800,
@@ -772,7 +772,7 @@ Se muestra una configuración global con la ruta de copia inmutable administrada
     { "action": "jira.write", "resource": "*", "effect": "allow" },
     { "action": "jira.write", "resource": "cliente/*", "effect": "deny" },
     { "action": "jira.download", "resource": "*", "effect": "ask" },
-    { "action": "read", "resource": "exports/*", "effect": "ask" },
+    { "action": "read", "resource": ".issuekeeper/exports/*", "effect": "ask" },
     { "action": "edit", "resource": ".issuekeeper/downloads/*", "effect": "ask" }
   ]
 }
@@ -840,7 +840,7 @@ Los patrones se comparan con el identificador completo. `*` coincide con cero o 
 - `*` coincide con cualquier recurso.
 - `trabajo/*` coincide con los recursos de la cuenta `trabajo`.
 - `cliente/*` coincide con los recursos de la cuenta `cliente`.
-- `exports/*`, para `read`, coincide con los archivos bajo esa ruta local.
+- `.issuekeeper/exports/*`, para `read`, coincide con los archivos bajo esa ruta local.
 
 **Entre las reglas evaluadas, gana la última que coincida con la acción y el recurso.** Las excepciones específicas deben
 colocarse después de las reglas generales. Por ejemplo:
@@ -894,7 +894,7 @@ relación entre la política y la confirmación.
 Las rutas de `attachments` se resuelven respecto a la ubicación activa validada del plugin en el **servidor**, no respecto al
 ordenador del cliente TUI/Desktop. Los límites del ejemplo —20 MiB por fichero, 50 MiB por lote y cinco ficheros— son política
 propuesta, no límites oficiales de Jira; aplicar también el máximo del sitio. Implementar valores por defecto documentados y
-seguros: transferencias habilitadas, raíces de carga `./exports`, descargas en `.issuekeeper/downloads`, sin sobrescritura y con
+seguros: transferencias habilitadas, raíces de carga `.issuekeeper/exports`, descargas en `.issuekeeper/downloads`, sin sobrescritura y con
 los límites del ejemplo. `serviceManagement.enabled` predetermina `false` cuando se omite; es una habilitación local, no prueba de
 permisos ni de que todos los tickets del sitio sean solicitudes JSM.
 
@@ -1128,7 +1128,7 @@ texto normal y `markdown` interpreta el formato admitido en la sección 5.6. Si 
 | `jira_issues_search`             | Buscar tickets mediante **Listar/buscar**, aplicando los filtros y restricciones de la cuenta.                                                                                                                                                                                                         | `account`, `jql`, `maxResults?`, `cursor?`, `fields?`                                    | Una página de tickets y siguiente cursor.                                                                                       |
 | `jira_issue_get`                 | Obtener los datos de un ticket mediante **Consultar ticket**.                                                                                                                                                                                                                                          | `account`, `issueKey`, `fields?`                                                         | Ticket normalizado y fecha `updated`.                                                                                           |
 | `jira_comments_list`             | Consultar el ticket y sus comentarios mediante **Comentarios** o **Identificar solicitud JSM** y **Comentarios JSM**, según la audiencia.                                                                                                                                                              | `account`, `issueKey`, `audience?`, `cursor?`, `maxResults?`                             | Una página de comentarios visibles, con audiencia explícita cuando se conozca.                                                  |
-| `jira_mention_candidates`        | Utilizar **Consultar ticket** y **Buscar personas para mencionar**; en JSM, complementar con **Identificar solicitud JSM** y **Consultar participantes JSM** según la audiencia. No publica ni modifica accesos.                                                                                       | `account`, `issueKey`, `query`, `audience`, `visibility?`, `cursor?`, `maxResults?`      | Candidatos con `accountId`, nombre visible y estado de validación para ese contexto, sin credenciales ni emails por defecto.    |
+| `jira_mention_candidates`        | Utilizar **Consultar ticket** y **Buscar personas para mencionar**; en JSM, complementar con **Identificar solicitud JSM** y **Consultar participantes JSM** según la audiencia. No publica ni modifica accesos.                                                                                       | `account`, `issueKey`, `audience`, `query` o `accountId`, `visibility?`, `cursor?`, `maxResults?` | Candidatos con `accountId`, nombre visible y estado de validación para ese contexto, sin credenciales ni emails por defecto.    |
 | `jira_attachments_list`          | Consultar el ticket y listar sus archivos mediante **Listar adjuntos Platform** o **Identificar solicitud JSM** y **Listar adjuntos JSM**.                                                                                                                                                             | `account`, `issueKey`, `cursor?`, `maxResults?`                                          | Metadata de adjuntos accesibles; no descarga contenido.                                                                         |
 | `jira_attachment_download`       | Verificar el adjunto mediante **Listar adjuntos Platform** y **Metadata/configuración de adjuntos**, o mediante **Identificar solicitud JSM** y **Listar adjuntos JSM**. Ejecutar la descarga de Platform o JSM y guardar el fichero localmente.                                                       | `account`, `issueKey`, `attachmentId`, `destinationName?`                                | Fichero local y recibo de tamaño/hash, con autorización de descarga y escritura local.                                          |
 | `jira_issue_edit_metadata`       | Consultar el ticket y **Campos editables**, excluyendo de las opciones de edición los campos restringidos localmente.                                                                                                                                                                                  | `account`, `issueKey`                                                                    | Campos y operaciones editables autorizados.                                                                                     |
@@ -2291,12 +2291,15 @@ PC del cliente. Primero habrá que transferirlo al servidor por un canal autoriz
 
 Las opciones de `attachments` de la sección 4.4 delimitan las transferencias:
 
-- **`uploadRoots`:** carpetas desde las que se permite cargar archivos; por ejemplo, `./exports`. No se aceptarán rutas
+- **`uploadRoots`:** carpetas desde las que se permite cargar archivos; por ejemplo, `.issuekeeper/exports`. No se aceptarán rutas
   arbitrarias elegidas por el modelo fuera de esas carpetas.
 - **`downloadDir`:** carpeta donde se guardarán las descargas, por ejemplo `.issuekeeper/downloads`.
 - **`maxFileBytes`, `maxBatchBytes` y `maxFilesPerUpload`:** límites por archivo, por lote y por número de archivos.
 - **`transferTimeoutMs`:** tiempo máximo de transferencia; puede ser diferente del de una consulta de datos.
 - **`overwrite: false`:** no reemplazar archivos locales existentes.
+
+Desde el directorio del proyecto, `issuekeeper-jira init` prepara las carpetas predeterminadas de subida y descarga
+(6.9). No modifica las rutas personalizadas.
 
 También se respetarán los límites y permisos del sitio Jira; se aplicará siempre el límite más restrictivo que corresponda.
 `http.maxResponseBytes` limita las respuestas de datos JSON, no el tamaño de los adjuntos. El contenido de los archivos se
@@ -2357,7 +2360,7 @@ validar el destino o utilizar una descarga directa compatible con los permisos, 
 
 #### Preparar una carga antes de enviar datos a Jira
 
-El usuario podrá pedir, por ejemplo, «prepara adjuntar `exports/diagnostico.log` a IK-123 como archivo interno». El modelo
+El usuario podrá pedir, por ejemplo, «prepara adjuntar `.issuekeeper/exports/diagnostico.log` a IK-123 como archivo interno». El modelo
 seleccionará la cuenta y la audiencia y solicitará `jira_attachment_upload_prepare`.
 
 Durante la preparación se validarán el ticket, la cuenta, los límites, las rutas de origen y el permiso para leer los
@@ -3239,8 +3242,10 @@ internos de sesión ni el contenido binario de los archivos.
 
 `authorize` es la única barrera humana y se ejecuta **dentro del flujo protegido**, después de las comprobaciones y antes del
 envío remoto, en este orden: primero la política `jira.write` mediante `ctx.permission.assert` sobre el recurso exacto
-(`deny` falla sin abrir nada, `ask` pregunta en OpenCode); después `ConfirmationServer.request`, que abre la página y espera la
-decisión. La metadata del permiso nativo lleva sólo el ID y el hash: ningún cliente de OpenCode necesita mostrar la vista, y
+(`deny` falla sin avisar ni abrir nada, `ask` pregunta en OpenCode); después se revalida el plan y se publica un aviso
+informativo en la misma sesión con `ctx.session.synthetic`, sin iniciar otro turno (`resume: false`). A continuación,
+`ConfirmationServer.request` abre la página y espera la decisión. El aviso no contiene enlaces ni datos del plan.
+La metadata del permiso nativo lleva sólo el ID y el hash: ningún cliente de OpenCode necesita mostrar la vista, y
 aprobar ese permiso no confirma el cambio. `validate` revalida la frescura durante la espera. No se registra ningún gancho que
 cambie la evaluación de permisos.
 
@@ -3291,6 +3296,7 @@ no instala nada en el ordenador de un cliente remoto y no necesita privilegios d
 | `issuekeeper-jira install --global --source local` | Empaquetar la raíz local del paquete que contiene el CLI e instalar una copia independiente con sus dependencias. No depende del directorio actual de la terminal. |
 | `issuekeeper-jira install --global --source /ruta/paquete.tgz` | Instalar el tarball indicado, comprobando nombre, versión y contenido esperado. |
 | `issuekeeper-jira check --global` | Comprobar paquete, plantillas, rutas, configuración y entradas administradas sin modificarlas ni probar conexiones a Jira. |
+| `issuekeeper-jira init` | Preparar `.issuekeeper/exports` y `.issuekeeper/downloads` en el directorio actual, con permisos `0700` también en `.issuekeeper`. Añadir a `.gitignore` las reglas que falten. No admite `--global`, no cambia la configuración de OpenCode y no consulta Jira. |
 | `issuekeeper-jira uninstall --global` | Presentar y ejecutar la retirada segura de los elementos administrados, conservando datos del usuario y recuperación. |
 | `issuekeeper-jira status --global [--proposal ID]` | Consultar el resumen del almacén o el progreso y los recibos de una propuesta, sin modificar nada (11.4). |
 | `issuekeeper-jira verify --global --proposal ID` | Verificar mediante lecturas los recibos confirmados de una propuesta, sin reenviar nada (11.4). |
@@ -3302,7 +3308,8 @@ autoriza peticiones a Jira, creación de tokens ni modificación de cuentas.
 
 #### Componentes y almacenamiento
 
-- `cli.ts` valida los argumentos y delega en `installer/`, sin importar la inicialización del plugin como efecto secundario.
+- `cli.ts` valida los argumentos y delega en el módulo correspondiente, sin inicializar el plugin como efecto secundario.
+  `project-init.ts` prepara las carpetas de adjuntos del proyecto y sus reglas de `.gitignore`.
 - `defaults.ts` es la fuente compartida de opciones globales para el parser y el generador de configuración.
 - El módulo de instalación empaqueta o descarga el origen exacto, resuelve dependencias y valida los exports, el CLI y
   las plantillas. Usa procesos con argumentos separados, no interpolación de shell con rutas del usuario.
@@ -3637,7 +3644,7 @@ En una configuración limpia, el instalador crea automáticamente la base comple
 - `accounts: []`, sin cuenta dummy ni `defaultAccount`.
 - Valores explícitos de `http`, `output`, `changes` y `attachments`, compartidos con los predeterminados del plugin.
 - Reglas `jira.accounts = allow`; `jira.read` y `jira.download = ask`; `jira.write = allow`, porque cada escritura se confirma
-  en la página del navegador (7.2); y reglas locales `read` para `exports/*` y `edit` para `.issuekeeper/downloads/*`, ambas
+  en la página del navegador (7.2); y reglas locales `read` para `.issuekeeper/exports/*` y `edit` para `.issuekeeper/downloads/*`, ambas
   `ask`. Esta notación resume las reglas JSON de 4.4.
 - La referencia absoluta al paquete instalado y a `instructions/jira.md`, sin duplicados.
 
@@ -3803,7 +3810,7 @@ La ruta identifica el archivo de token que preparará el usuario, no su contenid
 Empezar con `readOnly: true`; configurar `defaultAccount` sólo con un alias existente. Preparar el token fuera del chat en el
 servidor y guardar la configuración. Para activar JSM, añadir `serviceManagement: { "enabled": true }` al perfil y comprobar
 los permisos. Para archivos, crear la raíz de carga autorizada y excluir `.issuekeeper/` del control de versiones y del contexto
-del proyecto; habilitar transferencias no autoriza a copiar secretos a `exports/`.
+del proyecto; habilitar transferencias no autoriza a copiar secretos a `.issuekeeper/exports/`.
 
 #### Comprobar carga, configuración y lecturas
 
@@ -3828,9 +3835,9 @@ Cuando las lecturas funcionen, cambiar a `readOnly: false` **sólo en el perfil 
 guardar y recargar la configuración. Hacerlo en un escritorio con navegador gráfico en la misma máquina que OpenCode y con la
 terminal del agente en `ask` o `deny` (7.2). Revisar la política efectiva de `jira.write`; véanse 4.4 y 7.2.
 
-1. Pedir un comentario y comprobar que se abre la página de confirmación con la vista completa, sin que Jira haya cambiado
-   todavía. Este paso se realiza después de desactivar `readOnly`, porque el servicio rechaza la preparación de escrituras en
-   una cuenta de sólo lectura sin abrir ninguna página.
+1. Pedir un comentario y comprobar que el chat muestra «Cambio pendiente de revisión en el navegador.» antes de decidir en
+   la página. Comprobar que la vista está completa y Jira aún no ha cambiado. Este paso se realiza después de desactivar
+   `readOnly`, porque una cuenta de sólo lectura no puede preparar la propuesta ni abrir la página.
 2. Pulsar «Rechazar» y confirmar que no se publica nada, que la herramienta devuelve `CONFIRMATION_REJECTED` y que el modelo no
    lo intenta por otra vía.
 3. Pedir otro comentario y pulsar «Confirmar». Comprobar el comentario real, la audiencia, el recibo y la auditoría.
@@ -3998,11 +4005,11 @@ Lista los adjuntos de IK-123 en trabajo sin descargar su contenido.
 Descarga el adjunto 10001 de IK-123 de trabajo en el directorio autorizado.
 No lo abras ni lo envíes al modelo; indica dónde queda en el servidor.
 
-Adjunta exports/diagnostico.log como fichero interno en SOP-42 de trabajo,
+Adjunta .issuekeeper/exports/diagnostico.log como fichero interno en SOP-42 de trabajo,
 con la nota "Evidencias para el equipo".
 
 Prepara responder públicamente al informador de SOP-42 de trabajo con el texto
-"Adjuntamos las instrucciones" y el fichero exports/instrucciones.txt.
+"Adjuntamos las instrucciones" y el fichero .issuekeeper/exports/instrucciones.txt.
 
 Muéstrame las transiciones disponibles para IK-123 de trabajo.
 
@@ -4109,7 +4116,7 @@ Ejemplo de preparación mediante `jira_attachment_upload_prepare` para una respu
 	"audience": "public",
 	"files": [
 		{
-			"path": "exports/instrucciones.txt",
+			"path": ".issuekeeper/exports/instrucciones.txt",
 			"publishedName": "instrucciones.txt"
 		}
 	],
@@ -4402,7 +4409,8 @@ Cada herramienta *_prepare de escritura abre en el navegador del usuario la
 página de confirmación generada por el servidor y espera su decisión; si la
 confirma, envía y verifica en esa misma llamada. Llámala cuando tengas los
 datos: no pidas al usuario que diga "aplica" ni que confirme en el chat.
-Indica que la confirmación se abrió en el navegador y espera el resultado.
+La herramienta avisa en el chat de que el cambio está pendiente de revisión en
+el navegador. No dupliques el aviso ni afirmes que ya se aplicó; espera el resultado.
 No presentes tu resumen como la vista: la vista es la página. No uses shell,
 HTTP ni otra herramienta para abrir, leer o responder esa página.
 Tras CONFIRMATION_REJECTED, PROPOSAL_EXPIRED o una denegación, no reintentes

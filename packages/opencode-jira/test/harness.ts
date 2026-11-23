@@ -19,9 +19,10 @@ export async function toolHarness(service: Service, changes?: { http: HttpClient
   const list = vi.fn(async (_: unknown): Promise<unknown[]> => []);
   const reply = vi.fn(async (_: unknown) => {});
   const session = vi.fn<() => Promise<{ id?: string; location: { directory: string } }>>(async () => ({ id: "session-1", location: { directory: service.location } }));
+  const synthetic = vi.fn(async (_: unknown, _options?: unknown) => {});
   const ctx = {
     location: { directory: service.location }, options: service.config,
-    permission: { assert, list, reply }, session: { get: session },
+    permission: { assert, list, reply }, session: { get: session, synthetic },
     tool: { transform: async (callback: (editor: Editor) => void) => callback({
       list: () => [], get: () => undefined, update() {}, remove() {}, namespace() {},
       add(tool: Tool) { tools.set(tool.name, tool); },
@@ -52,5 +53,5 @@ export async function toolHarness(service: Service, changes?: { http: HttpClient
     ResultSchema.parse(parsed);
     return parsed;
   }
-  return { tools, invoke, assert, list, reply, session, ctx, decide: (value: "once" | "reject") => { decision = value; }, close: async () => { if (!changes?.confirmation) confirmation?.close(); await runtime?.close(); } };
+  return { tools, invoke, assert, list, reply, session, synthetic, ctx, decide: (value: "once" | "reject") => { decision = value; }, close: async () => { if (!changes?.confirmation) confirmation?.close(); await runtime?.close(); } };
 }

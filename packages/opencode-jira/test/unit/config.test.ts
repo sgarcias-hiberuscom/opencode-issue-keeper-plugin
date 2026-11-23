@@ -8,7 +8,7 @@ describe("configuration", () => {
   it("applies safe documented defaults", () => {
     const c = parseConfig({ accounts: [rawAccount()] });
     expect(c.http).toEqual({ timeoutMs: 20000, readMaxAttempts: 3, maxResponseBytes: 1048576, maxConcurrentPerAccount: 3 });
-    expect(c.attachments).toMatchObject({ overwrite: false, maxFileBytes: 20971520, downloadDir: ".issuekeeper/downloads" });
+    expect(c.attachments).toMatchObject({ overwrite: false, maxFileBytes: 20971520, uploadRoots: [".issuekeeper/exports"], downloadDir: ".issuekeeper/downloads" });
     expect(c.accounts[0]?.readOnly).toBe(true);
   });
   it.each([

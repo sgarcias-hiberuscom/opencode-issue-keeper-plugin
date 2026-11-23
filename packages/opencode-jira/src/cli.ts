@@ -11,11 +11,16 @@ import { LocalId } from "./core/proposals.js";
 import { inspectProposal, installedConfiguration, summarizeExecutions, verifyRecorded } from "./state/operator.js";
 import { statePaths, userDataDirectory } from "./state/paths.js";
 import { StateError } from "./state/errors.js";
+import { initProject } from "./project-init.js";
 
 export function parseArguments(args: string[]) {
   const [command, ...rest] = args;
+  if (command === "init") {
+    if (rest.length) throw new Error("init no admite otros argumentos.");
+    return { command, source: undefined };
+  }
   const proposalCommand = ["status", "verify"].includes(command ?? "");
-  if (!["install", "check", "uninstall", "status", "verify"].includes(command ?? "") || !rest.includes("--global")) throw new Error("Uso: issuekeeper-jira install --global [--source local|archivo.tgz] | check --global | uninstall --global | verify --global --proposal ID | status --global [--proposal ID]");
+  if (!["install", "check", "uninstall", "status", "verify"].includes(command ?? "") || !rest.includes("--global")) throw new Error("Uso: issuekeeper-jira install --global [--source local|archivo.tgz] | check --global | uninstall --global | verify --global --proposal ID | status --global [--proposal ID] | init");
   const allowed = command === "install" ? ["--global", "--source"] : proposalCommand ? ["--global", "--proposal"] : ["--global"];
   let source: string | undefined;
   let proposalId: string | undefined;
@@ -48,6 +53,10 @@ export async function main(args = process.argv.slice(2), io: InstallerIO = {
 }): Promise<number> {
   try {
     const { command, source, proposalId } = parseArguments(args);
+    if (command === "init") {
+      io.print(await initProject(process.cwd()));
+      return 0;
+    }
     if (command === "status") {
       if (!proposalId && !existsSync(statePaths(userDataDirectory()).directory)) {
         io.print("Todavía no hay ejecuciones registradas; el estado se crea al preparar la primera propuesta.");

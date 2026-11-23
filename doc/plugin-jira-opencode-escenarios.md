@@ -112,8 +112,8 @@ cabecera común más todos los detalles del cambio indicados en la historia.
 | Huella | Hash `H…` del plan concreto. |
 
 La vista nunca se recorta: un cambio que no cabe en 256 KiB se rechaza al preparar. La sesión, la ubicación y la identidad
-se verifican en el servidor, aunque no figuren en la vista. El modelo no reproduce la vista en el chat ni la sustituye por su
-resumen; indica que la confirmación está abierta y espera el resultado.
+se verifican en el servidor, aunque no figuren en la vista. La herramienta avisa en el chat de que el cambio está pendiente de
+revisión en el navegador. El aviso no sustituye la vista y el modelo espera el resultado.
 
 En estos ejemplos el usuario no tiene que decir «aplica»: cada petición de cambio lleva directamente a la página. La regla
 `jira.write` de `trabajo` es `allow`, de modo que OpenCode no pregunta antes de abrirla; con `ask` aparecería primero una
@@ -186,7 +186,7 @@ está en `/home/marta/.config/opencode/opencode.jsonc`:
         },
         "attachments": {
           "enabled": true,
-          "uploadRoots": ["./exports"],
+          "uploadRoots": [".issuekeeper/exports"],
           "downloadDir": ".issuekeeper/downloads",
           "maxFileBytes": 20971520,
           "maxBatchBytes": 52428800,
@@ -207,7 +207,7 @@ está en `/home/marta/.config/opencode/opencode.jsonc`:
     { "action": "jira.write", "resource": "*", "effect": "allow" },
     { "action": "jira.write", "resource": "cliente/*", "effect": "deny" },
     { "action": "jira.download", "resource": "*", "effect": "ask" },
-    { "action": "read", "resource": "exports/*", "effect": "ask" },
+    { "action": "read", "resource": ".issuekeeper/exports/*", "effect": "ask" },
     { "action": "edit", "resource": ".issuekeeper/downloads/*", "effect": "ask" }
   ]
 }
@@ -244,7 +244,7 @@ Usuario en OpenCode
   → modelo: explica al usuario lo que realmente se ha confirmado
 ```
 
-`exports/instrucciones.txt` designa un archivo del servidor, bajo la ubicación de la sesión; no se busca en el directorio de
+`.issuekeeper/exports/instrucciones.txt` designa un archivo del servidor, bajo la ubicación de la sesión; no se busca en el directorio de
 instalación del plugin. La página de confirmación también se abre en la máquina del servidor, por eso las escrituras requieren
 que OpenCode se ejecute en un escritorio con navegador.
 
@@ -254,6 +254,9 @@ permiso propio; publicar sus bytes en Jira requiere además confirmar la escritu
 descarga y de escritura local, aunque no modifique el ticket.
 
 ### 2.3. Tickets, personas y archivos
+
+Antes de copiar los archivos de ejemplo, Marta ejecuta `issuekeeper-jira init` en la carpeta del proyecto. La orden prepara
+las carpetas predeterminadas de subida y descarga, y añade las reglas que falten a `.gitignore`.
 
 | Elemento | Estado inicial |
 | --- | --- |
@@ -266,9 +269,9 @@ descarga y de escritura local, aunque no modifique el ticket.
 | Ana García, `ana-producto-02` | Otra persona, con acceso a IK-123. La coincidencia de nombre obliga a aclarar cuál se quiere mencionar. |
 | Luis Pérez, `luis-cliente-01` | Informador de SOP-42, con acceso de cliente a sus respuestas públicas. |
 | Adjunto `10001` de IK-123 | `error.log`, 2048 bytes; contenido remoto que se puede descargar con autorización. |
-| `exports/instrucciones.txt` | 1536 bytes; instrucciones revisadas para su publicación al cliente. |
-| `exports/diagnostico.log` | 4096 bytes; evidencia técnica destinada al equipo. |
-| `exports/resultado.txt` | 1024 bytes; resultado de una comprobación técnica. |
+| `.issuekeeper/exports/instrucciones.txt` | 1536 bytes; instrucciones revisadas para su publicación al cliente. |
+| `.issuekeeper/exports/diagnostico.log` | 4096 bytes; evidencia técnica destinada al equipo. |
+| `.issuekeeper/exports/resultado.txt` | 1024 bytes; resultado de una comprobación técnica. |
 
 Los IDs de personas son representaciones ficticias de `accountId`. En las historias, el plugin los obtiene y valida con Jira:
 el usuario no tiene que conocerlos. «Cuenta `trabajo`» selecciona la conexión; «persona `ana-soporte-01`» identifica a quien
@@ -558,8 +561,8 @@ sola llamada a la herramienta `*_prepare`:
 2. **Preparar:** el plugin valida cuenta, proyecto, campos, contenido, audiencia y `expectedUpdated`; genera la vista de
    confirmación y guarda el plan y su hash. Todavía no se modifica Jira.
 3. **Política:** dentro del flujo protegido, OpenCode evalúa `jira.write` sobre el recurso exacto (`allow` en `trabajo`).
-4. **Confirmar:** el plugin abre la página de confirmación en el navegador y espera. El modelo indica que está abierta; no
-   pide «aplica» ni reproduce la vista.
+4. **Confirmar:** el plugin muestra «Cambio pendiente de revisión en el navegador.» en el chat, abre la página y espera.
+   No pide «aplica» ni reproduce la vista.
 5. **Revalidar:** durante y después de la espera, el plugin comprueba de nuevo contexto, política y frescura.
 6. **Ejecutar y verificar:** tras «Confirmar», persiste el progreso, envía el plan confirmado, lee el resultado, guarda el
    recibo y devuelve `applied`.
@@ -1054,12 +1057,12 @@ no se anuncia éxito y se elimina sólo su temporal.
 
 **Diálogo y salida**
 
-> **Usuario:** Responde públicamente en SOP-42 de trabajo con `exports/instrucciones.txt`.
+> **Usuario:** Responde públicamente en SOP-42 de trabajo con `.issuekeeper/exports/instrucciones.txt`.
 > El comentario debe decir «@Luis adjuntamos las **instrucciones**». Menciona al informador y conserva la negrita.
 >
 > **Plugin → resultado de candidatos:** Luis Pérez (`luis-cliente-01`), informador, identidad validada para la audiencia pública.
 >
-> **OpenCode → autorización:** Leer `exports/instrucciones.txt` para preparar el adjunto.
+> **OpenCode → autorización:** Leer `.issuekeeper/exports/instrucciones.txt` para preparar el adjunto.
 >
 > **Usuario → autorización:** Permitir una vez.
 >
@@ -1088,7 +1091,7 @@ no se anuncia éxito y se elimina sólo su temporal.
   "expectedUpdated": "2026-11-16T09:00:00.000+0000",
   "audience": "public",
   "files": [
-    { "path": "exports/instrucciones.txt", "publishedName": "instrucciones.txt" }
+    { "path": ".issuekeeper/exports/instrucciones.txt", "publishedName": "instrucciones.txt" }
   ],
   "format": "markdown",
   "comment": "@Luis adjuntamos las **instrucciones**",
@@ -1129,7 +1132,7 @@ No incorpora comentarios: una carga Platform no se convierte por sí sola en una
 
 **Diálogo y salida**
 
-> **Usuario:** Adjunta a IK-123 de trabajo `exports/diagnostico.log` y `exports/resultado.txt`,
+> **Usuario:** Adjunta a IK-123 de trabajo `.issuekeeper/exports/diagnostico.log` y `.issuekeeper/exports/resultado.txt`,
 > con la visibilidad ordinaria del ticket.
 >
 > **OpenCode → autorización:** Leer ambos archivos para su preparación.

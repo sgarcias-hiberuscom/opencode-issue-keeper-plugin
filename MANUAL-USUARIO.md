@@ -100,7 +100,7 @@ algo como «Lee el ticket QA-10 con la cuenta trabajo», el modelo elige la herr
 Jira con tu cuenta y devuelve el resultado al modelo para que te lo explique.
 
 IssueKeeper incluye además un pequeño programa para la terminal llamado **`issuekeeper-jira`**. No sirve para editar tickets:
-sirve para instalar y comprobar el plugin, consultar estados y verificar recibos. Los cambios se confirman en el navegador
+sirve para instalar y comprobar el plugin, preparar las carpetas de adjuntos, consultar estados y verificar recibos. Los cambios se confirman en el navegador
 (apartado 5.17), no en la terminal.
 
 ### 1.2. Qué puedes hacer con IssueKeeper
@@ -455,7 +455,7 @@ Cambios mínimos JSONC; plantillas, referencia al plugin y 6 reglas nuevas:
   jira.read *: ask
   jira.write *: allow
   jira.download *: ask
-  read exports/*: ask
+  read .issuekeeper/exports/*: ask
   edit .issuekeeper/downloads/*: ask
 Se conservarán las cuentas y las opciones existentes.
 ¿Aceptar este plan? [s/N]
@@ -710,7 +710,7 @@ tuyas):
         },
         "attachments": {
           "enabled": true,
-          "uploadRoots": ["./exports"],
+          "uploadRoots": [".issuekeeper/exports"],
           "downloadDir": ".issuekeeper/downloads",
           "maxFileBytes": 20971520,
           "maxBatchBytes": 52428800,
@@ -729,7 +729,7 @@ tuyas):
     { "action": "jira.read", "resource": "*", "effect": "ask" },
     { "action": "jira.write", "resource": "*", "effect": "allow" },
     { "action": "jira.download", "resource": "*", "effect": "ask" },
-    { "action": "read", "resource": "exports/*", "effect": "ask" },
+    { "action": "read", "resource": ".issuekeeper/exports/*", "effect": "ask" },
     { "action": "edit", "resource": ".issuekeeper/downloads/*", "effect": "ask" }
   ]
 }
@@ -1016,7 +1016,7 @@ Las opciones de adjuntos están dentro de `options`, en el bloque `attachments`:
 
 | Opción              | Para qué sirve                                               | Valor por defecto                                                               |
 |---------------------|--------------------------------------------------------------|---------------------------------------------------------------------------------|
-| `uploadRoots`       | Carpetas desde las que se permite **subir** archivos a Jira. | `["./exports"]`: la carpeta `exports` dentro del proyecto donde abres OpenCode. |
+| `uploadRoots`       | Carpetas desde las que se permite **subir** archivos a Jira. | `[".issuekeeper/exports"]` dentro del proyecto.                                 |
 | `downloadDir`       | Carpeta donde se **guardan las descargas**.                  | `.issuekeeper/downloads` dentro del proyecto.                                   |
 | `maxFileBytes`      | Tamaño máximo de cada archivo.                               | 20971520 bytes (20 MiB).                                                        |
 | `maxFilesPerUpload` | Número máximo de archivos en una misma subida.               | 5.                                                                              |
@@ -1026,30 +1026,28 @@ Las opciones de adjuntos están dentro de `options`, en el bloque `attachments`:
 Las rutas son **relativas a la carpeta del proyecto** en la que abres OpenCode, y tienen que quedar dentro de ella. IssueKeeper
 rechaza carpetas fuera del proyecto o con nombres sensibles como `.git`, `.ssh`, `.config`, `.env`, `secrets` o `node_modules`.
 
-**Para subir un archivo:**
-
-1. En la terminal, entra en la carpeta de tu proyecto y crea la carpeta `exports`:
-
-   ```bash
-   cd "/ruta/a/mi/proyecto"
-   mkdir -p exports
-   ```
-
-2. Copia dentro de `exports` el archivo que quieras subir (con el explorador de archivos o con `cp`). Copia solo archivos que
-   estés autorizado a compartir. IssueKeeper rechaza, por seguridad, enlaces simbólicos, archivos ejecutables y archivos que
-   otros usuarios puedan modificar.
-
-**Si tu proyecto usa Git** (un sistema que guarda el historial de un proyecto y que a menudo se comparte con otras personas),
-evita que las descargas acaben publicadas en el repositorio. Antes de descargar nada, añade la carpeta de descargas al archivo
-`.gitignore` del proyecto:
+**Antes de subir o descargar archivos**, abre una terminal en la misma carpeta desde la que abres OpenCode y ejecuta:
 
 ```bash
 cd "/ruta/a/mi/proyecto"
-printf '%s\n' '.issuekeeper/' >> .gitignore
+issuekeeper-jira init
 ```
 
-Haz lo mismo con `exports/` si los archivos que dejas allí no deben publicarse. Ten en cuenta que si un archivo ya se había
-guardado en el historial de Git, añadirlo a `.gitignore` no lo retira: consulta al responsable del repositorio.
+La orden prepara `.issuekeeper/exports` para las subidas y `.issuekeeper/downloads` para las descargas. Deja ambas carpetas
+y su carpeta común `.issuekeeper` con permiso `700`: solo tu usuario puede entrar en ellas. No uses `sudo`. Si las carpetas
+ya existen y son de tu usuario, la orden ajusta sus permisos sin borrar su contenido. Puedes repetirla.
+
+También añade las reglas que falten a `.gitignore` para que Git no incluya los archivos nuevos de esas carpetas. Si no hay
+un `.gitignore` y hace falta añadir reglas, lo crea. Si Git ya guarda un archivo, ignorarlo no lo retira: consulta al
+responsable del repositorio.
+
+Para subir un archivo, cópialo a `.issuekeeper/exports`. Si no ves `.issuekeeper` en el explorador de archivos, activa
+«Mostrar archivos ocultos». Copia solo archivos que estés autorizado a compartir. IssueKeeper rechaza enlaces simbólicos,
+archivos ejecutables y archivos que otros usuarios puedan modificar.
+
+`init` solo prepara las rutas predeterminadas. Si ya tenías `./exports` u otras rutas configuradas y quieres usar las
+nuevas, actualiza `uploadRoots` y `downloadDir` en el bloque `attachments` y revisa que las reglas `read` y `edit` cubran
+esas rutas (apartado 4.1). La orden no cambia esos ajustes ni mueve tus archivos.
 
 Las rutas que muestra IssueKeeper son rutas **del equipo donde se ejecuta OpenCode**. Si OpenCode está en un servidor, el
 archivo descargado está en ese servidor, no en tu ordenador.
@@ -1145,7 +1143,7 @@ Cuando ya no necesites escribir, vuelve a poner `"readOnly": true` y `jira.write
    opencode
    ```
 
-   La carpeta importa: las descargas se guardan dentro de ella y las subidas solo pueden salir de su carpeta `exports`.
+   La carpeta importa: por defecto, las descargas se guardan en `.issuekeeper/downloads` y las subidas salen de `.issuekeeper/exports`.
 2. **Comprueba el modelo seleccionado** en la interfaz de OpenCode. Debe ser uno capaz de usar herramientas (apartado 2.3).
 3. **Escribe tu petición** en la caja de mensajes y pulsa Intro. Escribe con naturalidad, pero indica siempre:
     - la **cuenta** (por ejemplo, «con la cuenta trabajo»);
@@ -1718,7 +1716,7 @@ permiso. Consulta con quien administra el proyecto.
 
 ### Antes de pedir cambios: cómo es una propuesta
 
-En los casos 5.11 a 5.16, la herramienta **prepara** el cambio, abre la página de confirmación y espera tu decisión.
+En los casos 5.11 a 5.16, la herramienta **prepara** el cambio, avisa en el chat y abre la página de confirmación.
 Si pulsas **Confirmar**, la misma llamada envía el cambio y comprueba el resultado. No necesitas otro mensaje en el chat.
 
 La página identifica la propuesta con un **ID** y una **huella SHA-256** del cambio. También muestra la hora de caducidad,
@@ -1898,23 +1896,23 @@ quién debe verlo, aclara la audiencia antes de preparar.
 
 **Objetivo:** adjuntar uno o varios archivos a un ticket.
 
-**Antes de empezar:** copia los archivos en la carpeta `exports` de tu proyecto (apartado 4.7).
+**Antes de empezar:** copia los archivos en la carpeta `.issuekeeper/exports` de tu proyecto (apartado 4.7).
 
 **Qué escribir (ticket normal):**
 
-> «En la cuenta trabajo, prepara adjuntar `exports/informe.pdf` a QA-10»
+> «En la cuenta trabajo, prepara adjuntar `.issuekeeper/exports/informe.pdf` a QA-10»
 
 **Qué escribir (solicitud JSM, con comentario interno):**
 
-> «En la cuenta soporte, prepara adjuntar `exports/informe.pdf` a SD-6 como **interno**, con la nota "Informe para el equipo"»
+> «En la cuenta soporte, prepara adjuntar `.issuekeeper/exports/informe.pdf` a SD-6 como **interno**, con la nota "Informe para el equipo"»
 
 **Qué escribir (solicitud JSM, para el cliente):**
 
-> «En la cuenta soporte, prepara adjuntar `exports/instrucciones.txt` a SD-6 con una respuesta **pública**: "@Laura adjuntamos
+> «En la cuenta soporte, prepara adjuntar `.issuekeeper/exports/instrucciones.txt` a SD-6 con una respuesta **pública**: "@Laura adjuntamos
 > las **instrucciones**". La mención debe ser real; si hay dudas sobre la persona, pregúntame»
 
 **Herramientas:** `jira_issue_get`, `jira_attachment_upload_prepare` y, si hay menciones, `jira_mention_candidates`. Pide
-permiso `read` sobre cada archivo (por ejemplo, `exports/informe.pdf`) antes de leerlo.
+permiso `read` sobre cada archivo (por ejemplo, `.issuekeeper/exports/informe.pdf`) antes de leerlo.
 
 **Cómo funciona:** al preparar, IssueKeeper hace una **copia privada** de cada archivo y calcula su huella SHA-256. Lo que se
 enviará es exactamente esa copia: si cambias el archivo original después, no afecta a la propuesta. En JSM, la subida tiene dos
@@ -1929,7 +1927,7 @@ comentario, y la persona mencionada.
 
 **Errores típicos:**
 
-- `FILE_ACCESS_DENIED`: el archivo está fuera de `exports`, es un enlace, es ejecutable, otros usuarios pueden modificarlo o su
+- `FILE_ACCESS_DENIED`: el archivo está fuera de una carpeta permitida, es un enlace, es ejecutable, otros usuarios pueden modificarlo o su
   nombre parece sensible (por ejemplo, una clave SSH). **No** amplíes los permisos ni las carpetas para forzarlo.
 - `ATTACHMENT_TOO_LARGE`: supera el límite de IssueKeeper (20 MiB por archivo y 50 MiB por subida, por defecto) o el de Jira.
   No lo dividas ni lo envíes por otra vía sin autorización.
@@ -1970,6 +1968,9 @@ caduca a los 10 minutos por defecto. Si caduca, pide una nueva solo si el cambio
 
 Si `jira.write` está en `ask`, OpenCode pregunta primero. Comprueba la cuenta y el ticket y, si corresponden a tu petición,
 elige **«permitir una vez»**. Esto solo abre la página. Con `allow` se abre sin pregunta; con `deny` no se abre.
+
+Cuando la propuesta está lista para revisar, el chat muestra **«Cambio pendiente de revisión en el navegador.»**
+No tienes que responder al aviso. Ve al navegador para leer la propuesta y decidir.
 
 Si OpenCode devuelve `CONFIRMATION_UNAVAILABLE`, no pudo abrir un navegador gráfico accesible desde el equipo que lo ejecuta.
 No se envió el cambio. No uses otra vía para evitar esta comprobación.
@@ -2304,6 +2305,16 @@ issuekeeper-jira check --global
 
 Comprueba la instalación sin conectarse a Jira (apartado 3.5). Salidas y códigos reales en ese apartado.
 
+**Preparar las carpetas de adjuntos de un proyecto:**
+
+```bash
+cd "/ruta/a/mi/proyecto"
+issuekeeper-jira init
+```
+
+Esta orden no lleva `--global`, no cambia la configuración de OpenCode y no se conecta a Jira. Si la ejecutas con `node`
+en vez del lanzador, usa la ruta completa a `dist/cli.js` para poder lanzarlo desde tu proyecto (apartados 4.7 y 6.1).
+
 ### 6.3. Consultar propuestas: `status` y `verify`
 
 **Resumen de todas las ejecuciones:**
@@ -2409,7 +2420,7 @@ Operación no completada. Revise argumentos, conflictos, permisos y progreso; no
 Si escribes mal la orden, verás la forma correcta de uso (salida real):
 
 ```text
-Uso: issuekeeper-jira install --global [--source local|archivo.tgz] | check --global | uninstall --global | verify --global --proposal ID | status --global [--proposal ID]
+Uso: issuekeeper-jira install --global [--source local|archivo.tgz] | check --global | uninstall --global | verify --global --proposal ID | status --global [--proposal ID] | init
 ```
 
 **Nunca uses un código de salida como motivo para reenviar un cambio.** Ante cualquier duda, consulta `status`.
@@ -2592,7 +2603,8 @@ grep -E '"tool":"jira_|issuekeeper' ~/.local/share/opencode/log/opencode.log | t
 | La terminal no encuentra `issuekeeper-jira`.                           | `~/.local/bin` no está en el `PATH` o falta el lanzador. | Sigue 3.5 y 6.1. No instales un programa del mismo nombre de un origen desconocido. |
 | La lista de cuentas está vacía.                                         | Es una instalación nueva sin cuentas.                                                                                                                             | Es correcto. Añade una cuenta (4.2). No actives cuentas de ejemplo.                                                          |
 | No se cargan las instrucciones de Jira (el modelo no sigue las pautas). | Falta `jira.md` o su referencia en `instructions`.                                                                                                                | Ejecuta `check`. No sobrescribas tu `jira.md` personalizado.                                                                 |
-| El instalador informa de un conflicto.                                  | Hay dos archivos de configuración (`opencode.json` y `opencode.jsonc`), otra referencia al plugin, entradas duplicadas o alguien editó la configuración a la vez. | Lee el mensaje y resuelve lo que indica (por ejemplo, deja un solo archivo de configuración). No borres la configuración.    |
+| El instalador informa de un conflicto.                                  | Hay dos archivos de configuración (`opencode.json` y `opencode.jsonc`), otra referencia al plugin, entradas duplicadas o alguien editó la configuración a la vez. | Lee el mensaje: dice qué choca. Si habla de dos archivos, es que en `~/.config/opencode/` están `opencode.json` y `opencode.jsonc`. No borres ninguno: abre los dos y pasa al que vayas a conservar (normalmente `opencode.jsonc`, el que tiene tus proveedores y tu modelo) lo que falte del otro, por ejemplo el bloque `mcp` y las reglas de `permission`. Guarda, renombra el que no uses a `opencode.json.bak` y repite la instalación. Si el conflicto es otra referencia al plugin o entradas duplicadas, resuélvelo y vuelve a ejecutar la orden. No borres la configuración. |
+| Tras aceptar el plan, el instalador dice «Directorio de instalación sin propiedad o permisos seguros». | Alguna carpeta donde escribe (el lanzador en `~/.local/bin` o la configuración en `~/.config/opencode`) deja escribir a otras cuentas del equipo, o no es de tu usuario. | En la terminal, ejecuta `chmod 755 ~/.local/bin ~/.config/opencode` para quitar ese permiso. Repite la instalación con la misma orden y acepta el plan: se retoma donde quedó. No desinstales ni borres archivos. Si esas carpetas no son de tu usuario, pide ayuda a tu administrador. |
 | La instalación o retirada quedó a medias.                               | Fallo de npm, del disco o interrupción.                                                                                                                           | Repite la **misma** orden (instalar o desinstalar). `check` dará 1 mientras tanto. No borres archivos.                       |
 | El modelo no usa las herramientas o un atajo cambia de modelo.          | Modelo sin *tool calling*, o un atajo personalizado que fija otro modelo.                                                                                         | Usa un modelo compatible (2.3). Los atajos distribuidos no fijan modelo.                                                     |
 | `ACCOUNT_UNAVAILABLE` con `tokenEnv`.                                   | El servicio de OpenCode no recibió la variable.                                                                                                                   | Pide al administrador que la configure en el servicio, o usa `tokenFile` (4.2).                                              |
@@ -2611,7 +2623,7 @@ grep -E '"tool":"jira_|issuekeeper' ~/.local/share/opencode/log/opencode.log | t
 | Comentario duplicado.                                                   | Alguien repitió una operación tras un error o un tiempo de espera.                                                                                                | Detén los reenvíos. Revisa `status` (6.3) y el ticket.                                                                       |
 | No se puede publicar una nota interna.                                  | Cuenta de cliente, permisos JSM insuficientes o el ticket no es una solicitud JSM.                                                                                | Revisa la cuenta y el ticket. No la publiques como respuesta pública.                                                        |
 | El cliente no recibe el correo.                                         | Notificaciones de JSM, preferencias del cliente o reglas de Jira.                                                                                                 | Comprueba primero que la respuesta pública está publicada. Las notificaciones las gestiona Jira.                             |
-| Se rechaza una subida.                                                  | Archivo fuera de `exports`, demasiado grande, vacío en JSM, adjuntos desactivados o permisos de Jira.                                                             | Revisa 4.7 y 5.15.                                                                                                           |
+| Se rechaza una subida.                                                  | Archivo fuera de la carpeta de subida, demasiado grande, vacío en JSM, adjuntos desactivados o permisos de Jira.                                                     | Revisa 4.7 y 5.15.                                                                                                           |
 | No encuentro el archivo descargado en mi ordenador.                     | La descarga está en el equipo donde se ejecuta OpenCode.                                                                                                          | Si OpenCode está en un servidor, el archivo está allí. Pide a tu administrador un medio autorizado para traerlo.             |
 | Se bloquea una descarga por redirección.                                | Jira intentó servir el archivo desde un servidor no permitido.                                                                                                    | Detente. No compartas enlaces ni credenciales. Consulta a tu administrador.                                                  |
 | Archivos temporales de JSM subidos pero sin publicar.                   | Se interrumpió el segundo paso de la subida.                                                                                                                      | Revisa `status` (6.3). No repitas toda la subida.                                                                            |
@@ -2648,7 +2660,7 @@ Si OpenCode deniega un permiso, el resultado puede llegar sin código de IssueKe
 | `MENTION_UNRESOLVED`, `MENTION_AMBIGUOUS`      | No se identificó a una única persona.                                                                                               | Aclara a quién te refieres (5.13).                                                                                   |
 | `MENTION_NOT_ALLOWED`, `MENTION_NOT_SUPPORTED` | La persona no puede ver esa audiencia, o la mención no se puede representar en ese lugar del texto.                                 | No amplíes la audiencia ni conviertas la mención en texto sin decidirlo tú.                                          |
 | `FORMAT_INVALID`, `FORMAT_NOT_SUPPORTED`       | Texto vacío, formato incorrecto o elemento no admitido.                                                                             | Corrige el texto o acepta una alternativa (5.20).                                                                    |
-| `FILE_ACCESS_DENIED`                           | El archivo no está permitido (fuera de `exports`, enlace, ejecutable, permisos, nombre sensible).                                   | Usa un archivo autorizado dentro de `exports`.                                                                       |
+| `FILE_ACCESS_DENIED`                           | El archivo no está permitido (fuera de la carpeta de subida, enlace, ejecutable, permisos, nombre sensible).                        | Usa un archivo autorizado dentro de `.issuekeeper/exports` o de la carpeta que tengas configurada.                     |
 | `FILE_CHANGED`                                 | La copia preparada del archivo no coincide con la esperada.                                                                         | Prepara una propuesta nueva.                                                                                         |
 | `ATTACHMENT_TOO_LARGE`                         | El archivo supera el límite de IssueKeeper o de Jira.                                                                               | Usa un archivo más pequeño.                                                                                          |
 | `TRANSFER_INCOMPLETE`                          | Una descarga no terminó.                                                                                                            | Puedes volver a pedirla; no hay archivo confirmado.                                                                  |

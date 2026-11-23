@@ -8,6 +8,8 @@ type Context = Parameters<Plugin.Plugin["setup"]>[0];
 type Editor = Parameters<Parameters<Context["tool"]["transform"]>[0]>[0];
 type Execution = Parameters<Parameters<Editor["add"]>[0]["execute"]>[1];
 
+const reviewPending = "Cambio pendiente de revisión en el navegador.";
+
 export async function confirmChange(ctx: Context, execution: Execution, server: ConfirmationServer, confirmation: ChangeConfirmation, context: ChangeContext, expiresAt: string, tool: string, validate: () => Promise<void>, scope: string): Promise<void> {
   const { signal, sessionID } = context;
   cancellation(signal);
@@ -30,7 +32,18 @@ export async function confirmChange(ctx: Context, execution: Execution, server: 
   if (nativeFailure) throw nativeFailure.error;
   cancellation(signal);
   await validate();
-  await execution.progress({ title: "Esperando confirmación en el navegador" });
+  cancellation(signal);
+  try {
+    await ctx.session.synthetic({
+      sessionID, description: reviewPending,
+      text: `${reviewPending} No hace falta responder en el chat; este aviso no aplica el cambio.`,
+      resume: false,
+    }, { signal });
+  } catch {
+    cancellation(signal);
+    await execution.progress({ status: reviewPending, title: reviewPending }).catch(() => {});
+  }
+  cancellation(signal);
   const decision = await server.request({ confirmation, expiresAt, signal, tool, validate, scope });
   switch (decision) {
     case "once": return;

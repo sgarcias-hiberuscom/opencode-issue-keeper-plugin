@@ -14,8 +14,9 @@ import type { ChangePlan, JsonValue } from "../src/core/proposals.js";
 
 export async function changeFixture(scoped = false, dataOverride?: string) {
   const root = await mkdtemp("/tmp/opencode/jira-changes-"); const location = join(root, "location"); const data = dataOverride ?? join(root, "data");
-  await mkdir(join(location, "exports"), { recursive: true, mode: 0o700 });
   const c = config(true); c.accounts[0]!.readOnly = false; c.http.readMaxAttempts = 1; c.http.maxConcurrentPerAccount = 1;
+  const uploadRoot = c.attachments.uploadRoots[0]!;
+  await mkdir(join(location, uploadRoot), { recursive: true, mode: 0o700 });
   if (scoped) c.accounts[0]!.auth = { ...c.accounts[0]!.auth, mode: "cloud-scoped-token", cloudId: "11111111-2222-4333-8444-555555555555" };
   const remote = { ...issue(), fields: { ...issue().fields, attachment: [] as Array<{ id: string }> } };
   const comments = new Map<string, Record<string, unknown>>(); const files = new Map<string, { bytes: Buffer; filename: string }>(); const temporaries = new Map<string, { bytes: Buffer; filename: string }>();
@@ -126,7 +127,7 @@ export async function changeFixture(scoped = false, dataOverride?: string) {
     try { saved = store.get(result.data.proposalId); } finally { store.close(); }
     return saved.plan;
   }
-  async function source(name = "archivo.txt", bytes = Buffer.from("contenido 😀\n")) { const path = join(location, "exports", name); await writeFile(path, bytes, { mode: 0o600 }); return { path: `exports/${name}` }; }
+  async function source(name = "archivo.txt", bytes = Buffer.from("contenido 😀\n")) { const path = join(location, uploadRoot, name); await writeFile(path, bytes, { mode: 0o600 }); return { path: `${uploadRoot}/${name}` }; }
   async function saved(plan: ChangePlan) { const store = new ChangeStore(data); try { return store.get(plan.id); } finally { store.close(); } }
   return { root, data, location, c, http, service, harness, remote, files, comments, temporaries, ledger, faults, fetcher, prepare, source, saved, close: async () => { await harness.close(); service.close(); } };
 }

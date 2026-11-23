@@ -36,7 +36,7 @@
           }
         ],
         "defaultAccount": "trabajo",
-        "attachments": { "downloadDir": ".issuekeeper/downloads", "overwrite": false }
+        "attachments": { "uploadRoots": [".issuekeeper/exports"], "downloadDir": ".issuekeeper/downloads", "overwrite": false }
       }
     }
   ],
@@ -46,7 +46,7 @@
     { "action": "jira.read", "resource": "*", "effect": "ask" },
     { "action": "jira.write", "resource": "*", "effect": "allow" },
     { "action": "jira.download", "resource": "*", "effect": "ask" },
-    { "action": "read", "resource": "exports/*", "effect": "ask" },
+    { "action": "read", "resource": ".issuekeeper/exports/*", "effect": "ask" },
     { "action": "edit", "resource": ".issuekeeper/downloads/*", "effect": "ask" }
   ]
 }
