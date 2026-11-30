@@ -9,23 +9,27 @@ import { changePolicyFingerprint } from "../core/change-policy.js";
 import { normalizeMetadata, validateFieldChanges } from "../core/metadata.js";
 import { checkProject } from "../core/policy.js";
 import type { ReadAccess } from "../core/provider.js";
-import { IssueKeeperError, invalidResponse } from "../errors.js";
+import { IssueKeeperError, TicketChangedError, invalidResponse } from "../errors.js";
 import type { HttpClient } from "../http.js";
-import type { ChangeContext, ChangeValidation, StepOutcome } from "../state/application.js";
+import type { ChangeContext, ChangeValidation, StepOutcome, StepVerification } from "../state/application.js";
 import { AudienceValidator } from "./audience.js";
 import { MutationUncertainError, validateMutation, type JiraMutation } from "./mutations.js";
 import { attachmentLinkId } from "./attachment-links.js";
 import { adfText } from "./adf.js";
 import { PlatformAttachment } from "./schemas.js";
+import { jsmTemporaryNames, type JsmFilenameApproval, type JsmFilenameChange } from "./jsm-filenames.js";
 
-export const PreparedPayload = z.strictObject({ request: z.json().optional(), upload: z.strictObject({ serviceDeskId: z.string().regex(/^\d+$/).optional(), additionalComment: z.strictObject({ body: z.string().min(1) }).optional() }).optional(), expectedFields: z.record(Field, z.json()).optional(), previousFields: z.record(Field, z.json()).optional(), expectedStatusId: RemoteId.optional(), publication: z.json().optional(), warnings: z.array(z.string()).optional() });
-export const ChangeIssue = z.looseObject({ id: RemoteId, key: z.string().max(100).regex(/^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/), fields: z.looseObject({ updated: Timestamp, project: z.looseObject({ key: z.string().max(100).regex(/^[A-Z][A-Z0-9_]*$/) }), status: z.looseObject({ id: RemoteId }) }) });
+const TransitionOrigin = z.strictObject({ id: RemoteId, name: z.string().optional() });
+export const PreparedPayload = z.strictObject({ request: z.json().optional(), upload: z.strictObject({ serviceDeskId: z.string().regex(/^\d+$/).optional(), jsmFilenameSuffix: z.literal(true).optional(), additionalComment: z.strictObject({ body: z.string().min(1) }).optional() }).optional(), expectedFields: z.record(Field, z.json()).optional(), previousFields: z.record(Field, z.json()).optional(), expectedStatusId: RemoteId.optional(), transition: z.strictObject({ id: RemoteId, name: z.string(), from: TransitionOrigin.optional(), to: z.strictObject({ id: RemoteId, name: z.string() }) }).optional(), resolutionLabels: z.strictObject({ before: z.string().min(1).max(256).optional(), after: z.string().min(1).max(256).optional() }).optional(), publication: z.json().optional(), warnings: z.array(z.string()).optional() });
+export const ChangeIssue = z.looseObject({ id: RemoteId, key: z.string().max(100).regex(/^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/), fields: z.looseObject({ updated: Timestamp, project: z.looseObject({ key: z.string().max(100).regex(/^[A-Z][A-Z0-9_]*$/) }), status: TransitionOrigin.loose() }) });
 const Issue = ChangeIssue;
 const SavedPublication = z.strictObject({ version: z.literal(1), adf: z.strictObject({ type: z.literal("doc"), version: z.literal(1), content: z.array(z.json()) }), wiki: z.string().min(1), readable: z.string() });
 export interface JiraChangeBinding {
   account: Account; credential: CredentialLease; request?: JiraMutation; upload?: z.infer<typeof PreparedPayload>["upload"];
   expectedFields?: Record<string, JsonValue>; expectedStatusId?: string;
   baselineUpdated?: string;
+  temporaryNames?: ReadonlyMap<string, string>;
+  legacyJsmRename?: boolean;
 }
 function parse<T>(schema: z.ZodType<T>, input: unknown): T { const result = schema.safeParse(input); if (!result.success) invalidResponse(); return result.data; }
 function attachmentBodyMatches(body: string, source: string, names: string[]): boolean {
@@ -104,7 +108,7 @@ export function finalFields(request: { fields?: Record<string, JsonValue>; updat
 export class JiraChangeAdapter {
   private readonly audience: AudienceValidator;
   constructor(private readonly configuration: () => Config, private readonly http: HttpClient, private readonly authorizeRead: ReadAccess,
-    private readonly options: { data?: string; authorizeDownload?: (plan: ChangePlan, attachmentId: string) => Promise<void> } = {}) { this.audience = new AudienceValidator(http); }
+    private readonly options: { data?: string; authorizeDownload?: (plan: ChangePlan, attachmentId: string) => Promise<void>; authorizeJsmRename?: JsmFilenameApproval } = {}) { this.audience = new AudienceValidator(http); }
 
   async validate(plan: ChangePlan, context: ChangeContext, purpose: "apply" | "verify" = "apply", progress?: StoredChange): Promise<ChangeValidation<JiraChangeBinding>> {
     const config = this.configuration(); const account = config.accounts.find((account) => account.id === plan.account);
@@ -129,6 +133,9 @@ export class JiraChangeAdapter {
     checkProject(account, issue.fields.project.key);
     await this.authorizeRead(issue.key, issue.fields.project.key);
     if (purpose === "apply") {
+      if (issue.id === plan.issueId && issue.key === plan.issueKey && issue.fields.project.key === plan.projectKey && Date.parse(issue.fields.updated) !== Date.parse(plan.expectedUpdated)) {
+        throw new TicketChangedError(progress?.execution.steps.some((step) => ["sending", "confirmed", "unknown"].includes(step.state)) ?? false);
+      }
       const permission = request.kind === "fields" ? "EDIT_ISSUES" : request.kind === "transition" ? "TRANSITION_ISSUES" : "ADD_COMMENTS";
       const permissions = parse(z.looseObject({ permissions: z.record(z.string(), z.looseObject({ havePermission: z.boolean() })) }), await this.http.jsonBound(account, `rest/api/3/mypermissions?issueKey=${issue.key}&permissions=${permission}`, credential, context.signal));
       if (!permissions.permissions[permission]?.havePermission) throw new IssueKeeperError("FORBIDDEN", "La credencial ya no tiene el permiso Jira necesario para este cambio.");
@@ -138,6 +145,7 @@ export class JiraChangeAdapter {
         const metadata = request.kind === "fields" ? await this.http.jsonBound(account, `rest/api/3/issue/${issue.key}/editmeta`, credential, context.signal) : undefined;
         let fields = metadata;
         if (request.kind === "transition") {
+          if (payload.transition?.from && issue.fields.status.id !== payload.transition.from.id) throw new IssueKeeperError("CONFLICT", "Cambió el estado de origen de la transición aprobada.");
           const transitions = parse(z.looseObject({ transitions: z.array(z.looseObject({ id: z.string(), to: z.looseObject({ id: z.string() }), fields: z.record(z.string(), z.json()) })).max(1000) }), await this.http.jsonBound(account, `rest/api/3/issue/${issue.key}/transitions?expand=transitions.fields`, credential, context.signal));
           const transition = transitions.transitions.find((item) => item.id === request.transitionId);
           if (!transition || transition.to.id !== payload.expectedStatusId) throw new IssueKeeperError("CONFLICT", "La transición aprobada ya no está disponible o cambió de destino.");
@@ -185,7 +193,7 @@ export class JiraChangeAdapter {
   private async validateUpload(plan: ChangePlan, context: ChangeContext, purpose: "apply" | "verify", progress: StoredChange | undefined, account: Account, credential: CredentialLease, payload: z.infer<typeof PreparedPayload>): Promise<ChangeValidation<JiraChangeBinding>> {
     const upload = payload.upload!; const jsm = plan.audience !== "ticket";
     const config = this.configuration();
-    if (!["upload", "comment-with-attachments"].includes(plan.kind) || payload.request || !plan.files.length || jsm !== Boolean(upload.serviceDeskId) || !jsm && upload.additionalComment) throw new IssueKeeperError("VALIDATION_FAILED", "Manifiesto de carga inconsistente.");
+    if (!["upload", "comment-with-attachments"].includes(plan.kind) || payload.request || !plan.files.length || jsm !== Boolean(upload.serviceDeskId) || !jsm && (upload.additionalComment || upload.jsmFilenameSuffix)) throw new IssueKeeperError("VALIDATION_FAILED", "Manifiesto de carga inconsistente.");
     if (purpose === "apply" && (!config.attachments.enabled || plan.files.length > config.attachments.maxFilesPerUpload || plan.files.some((file) => file.size > config.attachments.maxFileBytes) || plan.files.reduce((sum, file) => sum + file.size, 0) > config.attachments.maxBatchBytes)) throw new IssueKeeperError("ATTACHMENT_TOO_LARGE", "La carga no está habilitada o excede los límites actuales.");
     const steps = plan.steps;
     if (steps.length !== plan.files.length + (jsm ? 1 : 0) || plan.files.some((file, index) => steps[index]?.kind !== (jsm ? "temporary-upload" : "mutation") || canonicalJSON(steps[index]?.fileRefs) !== canonicalJSON([file.stagedRef])) || jsm && (steps.at(-1)?.kind !== "publish-attachments" || !same(steps.at(-1)?.fileRefs, plan.files.map((file) => file.stagedRef)))) throw new IssueKeeperError("VALIDATION_FAILED", "Pasos de carga inconsistentes.");
@@ -214,11 +222,13 @@ export class JiraChangeAdapter {
     if (purpose === "apply" && progress) {
       const previous = [...plan.steps].reverse().map((step) => progress.receipts[step.id]).find((receipt) => receipt?.verifiedAt && receipt.continuationUpdated);
       if (previous) {
-        if (Date.parse(previous.continuationUpdated!) !== Date.parse(updated)) throw new IssueKeeperError("CONFLICT", "Cambio externo entre fases; se conserva el progreso sin reenviar.");
+        if (Date.parse(previous.continuationUpdated!) !== Date.parse(updated)) throw new IssueKeeperError("CONFLICT", "Cambio externo entre pasos; se conserva el progreso sin reenviar.");
         updated = plan.expectedUpdated;
       }
     }
-    return { account: account.id, site: account.siteUrl, credentialIdentity: credential.identity, issueId: issue.id, issueKey: issue.key, projectKey: issue.fields.project.key, policyFingerprint: changePolicyFingerprint(config, account), updated, binding: { account, credential, upload, baselineUpdated: issue.fields.updated } };
+    const legacyJsmRename = jsm && purpose === "verify" && !upload.jsmFilenameSuffix && Boolean(this.options.authorizeJsmRename);
+    const temporaryNames = jsm && (upload.jsmFilenameSuffix || legacyJsmRename) ? jsmTemporaryNames(plan, progress) : undefined;
+    return { account: account.id, site: account.siteUrl, credentialIdentity: credential.identity, issueId: issue.id, issueKey: issue.key, projectKey: issue.fields.project.key, policyFingerprint: changePolicyFingerprint(config, account), updated, binding: { account, credential, upload, baselineUpdated: issue.fields.updated, ...(temporaryNames ? { temporaryNames } : {}), ...(legacyJsmRename ? { legacyJsmRename } : {}) } };
   }
 
   private async sendUpload(plan: ChangePlan, step: ChangePlan["steps"][number], binding: JiraChangeBinding, context: ChangeContext, beforeSend: () => Promise<void>, progress?: StoredChange): Promise<StepOutcome> {
@@ -230,6 +240,7 @@ export class JiraChangeAdapter {
         if (!receipt?.verifiedAt || receipt.temporaryAttachmentIds.length !== 1 || age < 0 || age > 10 * 60 * 1000) throw new IssueKeeperError("CONFLICT", "Temporal ausente o sin vigencia acreditada; no se repetirá la carga.");
         return receipt.temporaryAttachmentIds;
       });
+      if (new Set(ids).size !== ids.length) throw new IssueKeeperError("CONFLICT", "Jira devolvió temporales duplicados; no se publicarán los adjuntos.");
       response = await this.http.mutate(binding.account, { kind: "jsm-publish", issueKey: plan.issueKey, temporaryAttachmentIds: ids, public: plan.audience === "public", ...(upload.additionalComment ? { additionalComment: upload.additionalComment } : {}) }, binding.credential, context.signal, beforeSend);
     } else {
       const file = plan.files.find((file) => file.stagedRef === step.fileRefs[0])!;
@@ -246,24 +257,35 @@ export class JiraChangeAdapter {
       const data = parse(z.looseObject({ comment: z.looseObject({ id: z.string().regex(/^\d+$/), body: z.string(), public: z.boolean(), author: z.looseObject({ accountId: z.string() }) }), attachments: z.looseObject({ values: z.array(z.looseObject({ filename: z.string(), size: z.number().int().nonnegative(), _links: z.looseObject({ jiraRest: z.string() }) })).max(20) }) }), response.data);
       const ids = data.attachments.values.map((item) => attachmentLinkId(binding.account, item._links.jiraRest));
       if (ids.length !== plan.files.length || new Set(ids).size !== plan.files.length) return { outcome: "unknown" };
-      const matches = data.comment.public === (plan.audience === "public") && data.comment.author.accountId === plan.credentialIdentity && attachmentBodyMatches(data.comment.body, upload.additionalComment?.body ?? "", plan.files.map((file) => file.publishedName));
+      const remaining = [...plan.files];
+      const names = data.attachments.values.map((item) => item.filename);
+      const expectedFiles = data.attachments.values.every((item) => {
+        const index = remaining.findIndex((file) => item.size === file.size && item.filename === binding.temporaryNames?.get(file.stagedRef));
+        const match = index < 0 ? remaining.findIndex((file) => item.size === file.size && item.filename === file.publishedName) : index;
+        if (match < 0) return false;
+        remaining.splice(match, 1);
+        return true;
+      });
+      const matches = expectedFiles && data.comment.public === (plan.audience === "public") && data.comment.author.accountId === plan.credentialIdentity && attachmentBodyMatches(data.comment.body, upload.additionalComment?.body ?? "", names);
       return { outcome: "confirmed", receipt: { remoteIds: [data.comment.id, ...ids], temporaryAttachmentIds: [], confirmedAt, ...(matches ? { publicationBodyHash: createHash("sha256").update(data.comment.body).digest("hex") } : {}) } };
     }
     const data = parse(z.array(z.looseObject({ id: z.string().regex(/^\d+$/) })).length(1), response.data);
     return { outcome: "confirmed", receipt: { remoteIds: [data[0]!.id], temporaryAttachmentIds: [], confirmedAt, baselineUpdated: binding.baselineUpdated! } };
   }
 
-  private async verifyUpload(plan: ChangePlan, step: ChangePlan["steps"][number], receipt: StepReceipt, binding: JiraChangeBinding, context: ChangeContext): Promise<boolean | { updated: string }> {
+  private async verifyUpload(plan: ChangePlan, step: ChangePlan["steps"][number], receipt: StepReceipt, binding: JiraChangeBinding, context: ChangeContext): Promise<StepVerification> {
     if (step.kind === "temporary-upload") { const age = Date.now() - Date.parse(receipt.confirmedAt); return receipt.temporaryAttachmentIds.length === 1 && receipt.remoteIds.length === 0 && age >= 0 && age < 10 * 60 * 1000; }
     const ids = step.kind === "publish-attachments" ? receipt.remoteIds.slice(1) : receipt.remoteIds;
     if (ids.length !== step.fileRefs.length || new Set(ids).size !== ids.length || ids.some((id) => !/^\d+$/.test(id))) return false;
     const issue = parse(Issue, await this.http.jsonBound(binding.account, `rest/api/3/issue/${plan.issueKey}?fields=updated,project,status,attachment&expand=changelog`, binding.credential, context.signal));
     if (issue.id !== plan.issueId || issue.fields.project.key !== plan.projectKey || !Array.isArray(issue.fields.attachment)) return false;
     const remaining = step.fileRefs.map((ref) => plan.files.find((file) => file.stagedRef === ref)!);
+    const publishedNames: string[] = [];
+    const renames: JsmFilenameChange[] = [];
     for (const id of ids) {
       if (!issue.fields.attachment.some((item: unknown) => item && typeof item === "object" && "id" in item && item.id === id)) return false;
       const metadata = parse(z.looseObject({ id: PlatformAttachment.shape.id, filename: z.string(), size: z.number().int().nonnegative(), author: z.looseObject({ accountId: z.string() }) }), await this.http.jsonBound(binding.account, `rest/api/3/attachment/${id}`, binding.credential, context.signal));
-      const candidates = remaining.filter((file) => metadata.filename === file.publishedName && metadata.size === file.size);
+      const candidates = remaining.filter((file) => metadata.size === file.size && (metadata.filename === file.publishedName || step.kind === "publish-attachments" && metadata.filename === binding.temporaryNames?.get(file.stagedRef)));
       if (metadata.id !== id || !candidates.length || metadata.author.accountId !== plan.credentialIdentity) return false;
       const file = candidates[0]!;
       if (!this.options.authorizeDownload) throw new IssueKeeperError("FORBIDDEN", "Verificar bytes remotos requiere permiso de descarga separado.");
@@ -280,12 +302,19 @@ export class JiraChangeAdapter {
       }, undefined, true, await boundAuthorization(binding.credential, binding.account));
       const matched = remaining.findIndex((file) => candidates.includes(file) && file.sha256 === hash);
       if (matched < 0) return false;
+      const approvedName = remaining[matched]!.publishedName;
+      if (metadata.filename !== approvedName) renames.push({ from: approvedName, to: metadata.filename });
+      publishedNames.push(metadata.filename);
       remaining.splice(matched, 1);
     }
+    let publicationBodyHash: string | undefined;
     if (step.kind === "publish-attachments") {
       const id = receipt.remoteIds[0]; if (!id || !/^\d+$/.test(id)) return false;
       const comment = parse(z.looseObject({ id: z.string(), body: z.string(), public: z.boolean(), author: z.looseObject({ accountId: z.string() }) }), await this.http.jsonBound(binding.account, `rest/servicedeskapi/request/${plan.issueKey}/comment/${id}`, binding.credential, context.signal));
-      if (comment.id !== id || comment.author.accountId !== plan.credentialIdentity || comment.public !== (plan.audience === "public") || !receipt.publicationBodyHash || createHash("sha256").update(comment.body).digest("hex") !== receipt.publicationBodyHash || !attachmentBodyMatches(comment.body, binding.upload?.additionalComment?.body ?? "", plan.files.map((file) => file.publishedName)) || !await this.verifyJsmMentions(plan, id, binding, context)) return false;
+      publicationBodyHash = createHash("sha256").update(comment.body).digest("hex");
+      if (comment.id !== id || comment.author.accountId !== plan.credentialIdentity || comment.public !== (plan.audience === "public") || !attachmentBodyMatches(comment.body, binding.upload?.additionalComment?.body ?? "", publishedNames) || !await this.verifyJsmMentions(plan, id, binding, context)) return false;
+      if (receipt.publicationBodyHash ? receipt.publicationBodyHash !== publicationBodyHash : !binding.legacyJsmRename || !renames.length) return false;
+      if (binding.legacyJsmRename && renames.length && !await this.options.authorizeJsmRename?.(plan, renames)) return false;
     }
     const morePlatformFiles = plan.audience === "ticket" && plan.steps.findIndex((item) => item.id === step.id) !== plan.steps.length - 1;
     if (morePlatformFiles) {
@@ -297,7 +326,7 @@ export class JiraChangeAdapter {
         || recent.some((entry) => entry.author.accountId !== plan.credentialIdentity || entry.items.some((item) => item.field.toLowerCase() !== "attachment" || !ids.includes(String(item.to))))) return false;
     }
     const after = parse(Issue, await this.http.jsonBound(binding.account, `rest/api/3/issue/${plan.issueKey}?fields=updated,project,status`, binding.credential, context.signal));
-    return after.id === plan.issueId && after.fields.updated === issue.fields.updated ? { updated: after.fields.updated } : false;
+    return after.id === plan.issueId && after.fields.updated === issue.fields.updated ? { updated: after.fields.updated, ...(publicationBodyHash ? { publicationBodyHash, publishedNames } : {}) } : false;
   }
 
   async send(plan: ChangePlan, step: ChangePlan["steps"][number], binding: JiraChangeBinding, context: ChangeContext, beforeSend: () => Promise<void>, progress?: StoredChange): Promise<StepOutcome> {
@@ -315,7 +344,7 @@ export class JiraChangeAdapter {
     }
   }
 
-  async verify(plan: ChangePlan, step: ChangePlan["steps"][number], receipt: StepReceipt, binding: JiraChangeBinding, context: ChangeContext): Promise<boolean | { updated: string }> {
+  async verify(plan: ChangePlan, step: ChangePlan["steps"][number], receipt: StepReceipt, binding: JiraChangeBinding, context: ChangeContext): Promise<StepVerification> {
     if (binding.upload) return this.verifyUpload(plan, step, receipt, binding, context);
     const request = binding.request!;
     if (["fields", "transition"].includes(request.kind)) {

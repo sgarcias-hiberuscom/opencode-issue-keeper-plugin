@@ -36,8 +36,7 @@ const http = new HttpClient(config, async (url, init) => {
 const adapter = new JiraChangeAdapter(() => config, http, async () => {});
 const ports = {
   validate: adapter.validate.bind(adapter),
-  present: async (review) => ({ payloadHash: review.payloadHash, reviewHash: review.reviewHash, complete: true }),
-  authorize: async () => { if (checkpoint === "review") await pause(); },
+  confirm: async () => { if (checkpoint === "review") await pause(); },
   send: (plan, step, binding, context, beforeSend) => adapter.send(plan, step, binding, context, async () => { await beforeSend(); if (checkpoint === "sending") await pause(); }),
   verify: async (...args) => { if (checkpoint === "confirmed") await pause(); return adapter.verify(...args); },
 };

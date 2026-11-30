@@ -30,7 +30,7 @@ export function campaignResult(evidence) {
   return {
     automatic: evidence.variants.length > 0 && pending.length === 0 && !evidence.failure && uncertain === 0 && unresolvedExecutions === 0 ? "passed" : "incomplete",
     // Instrumented SDK callbacks are not native client decisions.
-    humanDecision: false,
+    humanDecision: evidence.humanDecision === true,
     G3: "pending", G4: "pending",
     mutations: evidence.ledger.length,
     uncertain,
@@ -68,7 +68,7 @@ export async function runCampaign({ installed, configuration, manifest, output, 
   const Database = require("better-sqlite3");
   const { ChangeStore } = await load("state/store");
   const { userDataDirectory, statePaths } = await load("state/paths");
-  const { changeReview, reviewHTML } = await load("core/review");
+  const { changeConfirmation } = await load("core/confirmation");
   const data = userDataDirectory();
   const contained = (parent, child) => { const rel = relative(parent, child); return rel && !isAbsolute(rel) && rel !== ".." && !rel.startsWith("../"); };
   assert(contained(output, data), "Runtime must be private to this campaign; set XDG_DATA_HOME before starting");
@@ -91,6 +91,7 @@ export async function runCampaign({ installed, configuration, manifest, output, 
     assert(evidence.ledger.length < manifest.maxMutations, "Mutation budget exhausted");
     assert(active && target.account === active.account && target.issueKey === active.issueKey, "Wrong active fixture");
     assert(approved, "No instrumented exact-resource permission");
+    evidence.humanDecision = true;
     const db = new Database(statePaths(data).database, { readonly: true }); let sending;
     try { sending = db.prepare("SELECT document FROM executions WHERE id=?").get(approved.proposalId); }
     finally { db.close(); }
@@ -116,8 +117,19 @@ export async function runCampaign({ installed, configuration, manifest, output, 
       permission: { assert: async (request) => {
         evidence.permissions.push({ scenario: active?.id, action: request.action, resources: request.resources });
         if (request.action === "jira.write") {
-          assert(approved && request.resources.length === 1 && request.resources[0] === approved.resource);
+          assert(active && !active.expectError && !approved, "Unexpected write permission request");
+          const saved = await stored(request.metadata?.proposalId);
+          const view = changeConfirmation(saved.plan);
+          assert.equal(saved.plan.account, active.account);
+          assert.equal(saved.plan.issueKey, active.issueKey);
+          assert.equal(request.metadata?.payloadHash, saved.payloadHash);
+          assert.deepEqual(request.resources, [view.resource]);
           assert.deepEqual(request.save, request.resources);
+          approved = { proposalId: saved.plan.id, resource: view.resource };
+          if (active.modifyOriginalAfterPreparation) {
+            for (const file of active.fixtures) await writeFile(join(location, "exports", file.name), "Synthetic source changed after staging; must never replace approved bytes.\n", { mode: 0o600 });
+            evidence.variants.at(-1).originalChangedAfterPreparation = true;
+          }
         }
         await save();
       } }, tool: { transform: async (callback) => callback({ namespace() {}, add(tool) { tools.set(tool.name, tool); } }) } });
@@ -151,30 +163,17 @@ export async function runCampaign({ installed, configuration, manifest, output, 
           }
         }
         const before = evidence.ledger.length;
-        const prepared = await invoke(tool, { account: scenario.account, issueKey: scenario.issueKey, expectedUpdated: metadata.data.updated, ...input });
-        assert.equal(evidence.ledger.length, before, "Preparation must never mutate remotely");
+        const applied = await invoke(tool, { account: scenario.account, issueKey: scenario.issueKey, expectedUpdated: metadata.data.updated, ...input });
         if (scenario.expectError) {
-          assert.equal(prepared.ok, false); assert.equal(prepared.error.code, scenario.expectError);
-          variant.errorCode = prepared.error.code;
+          assert.equal(evidence.ledger.length, before, "Unexpected mutation in a rejected scenario");
+          assert.equal(applied.ok, false); assert.equal(applied.error.code, scenario.expectError);
+          variant.errorCode = applied.error.code;
         } else {
-          assert.equal(prepared.ok, true, `Preparation failed: ${prepared.error?.code}`);
-          const saved = await stored(prepared.data.proposalId); const review = changeReview(saved.plan);
-          evidence.proposals.push({ proposalId: saved.plan.id, payloadHash: saved.payloadHash, scenario: scenario.id });
-          await writeFile(join(output, `${scenario.id}-review.html`), reviewHTML(review), { mode: 0o600, flag: "wx" });
-          const store = new ChangeStore(data);
-          try { store.acknowledgeReview(saved.plan.id, saved.execution.revision, review.reviewHash); } finally { store.close(); }
-          if (scenario.modifyOriginalAfterPreparation) {
-            for (const file of scenario.fixtures) await writeFile(join(location, "exports", file.name), "Synthetic source changed after staging; must never replace approved bytes.\n", { mode: 0o600 });
-            variant.originalChangedAfterPreparation = true;
-          }
-          approved = { proposalId: saved.plan.id, resource: review.resource };
-          await save();
-          const applied = await invoke("change_apply", { proposalId: saved.plan.id });
-          variant.application = applied;
-          const after = await stored(saved.plan.id);
-          variant.execution = after.execution; variant.receipts = after.receipts;
-          assert.equal(after.payloadHash, saved.payloadHash);
           assert.equal(applied.ok, true, `Application failed: ${applied.error?.code}`);
+          const saved = await stored(applied.data.proposalId);
+          evidence.proposals.push({ proposalId: saved.plan.id, payloadHash: saved.payloadHash, scenario: scenario.id });
+          variant.application = applied;
+          variant.execution = saved.execution; variant.receipts = saved.receipts;
           assert.equal(applied.data.state, "applied", "Unverified or uncertain operation; preserve evidence and stop");
           assert.equal(evidence.ledger.length - before, saved.plan.steps.length);
           const count = evidence.ledger.length;
@@ -182,7 +181,7 @@ export async function runCampaign({ installed, configuration, manifest, output, 
           assert.equal(repeated.data.state, "applied"); assert.equal(evidence.ledger.length, count);
           assert.equal((await stored(saved.plan.id)).payloadHash, saved.payloadHash);
           variant.deduplicated = true;
-          if (verifyPublished) variant.representation = await verifyPublished({ saved: after, scenario });
+          if (verifyPublished) variant.representation = await verifyPublished({ saved, scenario });
         }
       }
       variant.status = "passed"; variant.finishedAt = new Date().toISOString(); await save();
@@ -198,7 +197,7 @@ export async function runCampaign({ installed, configuration, manifest, output, 
 
 async function main() {
   const [installed, configPath, manifestPath, output, authorization] = process.argv.slice(2);
-  assert(authorization === "--qa-authorized", "Usage: phase2-campaign.mjs PACKAGE CONFIG MANIFEST OUTPUT --qa-authorized");
+  assert(authorization === "--qa-authorized", "Uso: live-write-campaign.mjs PACKAGE CONFIG MANIFEST OUTPUT --qa-authorized. Cada escritura requiere confirmación humana en un navegador local.");
   const packagePath = await realpath(resolve(installed));
   const require = createRequire(join(packagePath, "package.json"));
   const { parse } = require("jsonc-parser");

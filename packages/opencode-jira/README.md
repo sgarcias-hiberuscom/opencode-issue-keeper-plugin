@@ -3,15 +3,12 @@
 Plugin privado de servidor **OpenCode V2**. Quince herramientas: ocho de lectura
 y descarga local, metadata/transiciones y preparación/aplicación protegida de
 atributos, comentarios Platform/JSM, transiciones y cargas Platform/JSM.
-Entrega privada **0.2.1**: implementación protegida y correcciones verificadas de
-normalización Jira, visibilidad estable, diagnósticos y espera de aprobación.
-Las evidencias y el acta de la campaña REAL/manual de fase 2 se conservan por
-separado; no se distribuyen datos privados del laboratorio en el paquete.
 
 ## Instalar
 
 Requiere Node >=22, npm y `tar`. La descarga segura y el estado global del
-instalador requieren Linux; persistencia validada con Node 22/24 en disco local.
+instalador requieren Linux; persistencia validada con Node 22/24/26 en disco
+local (26 verifica además el runtime embebido de OpenCode 2.3.x).
 
 La copia administrada contiene solo la parte de servidor y mantiene el SDK
 `@opencode/plugin` 2.2.5. La instalación usa `--legacy-peer-deps` para no resolver
@@ -28,23 +25,23 @@ npm --prefix packages/opencode-jira run install:global
 Desde un tarball ya construido:
 
 ```bash
-npm exec --legacy-peer-deps --package=/ruta/issuekeeper-opencode-jira-0.2.0.tgz -- issuekeeper-jira install --global --source /ruta/issuekeeper-opencode-jira-0.2.0.tgz
+npm exec --legacy-peer-deps --package=/ruta/issuekeeper-opencode-jira-1.0.0-rc.2.tgz -- issuekeeper-jira install --global --source /ruta/issuekeeper-opencode-jira-1.0.0-rc.2.tgz
 ```
 
 El instalador muestra el plan y requiere aceptación en una terminal interactiva.
-No hay aprobación implícita ni `--yes`. Sin `--source`, informa de que la
-instalación desde registro aún no está disponible. No contacta Jira ni lee tokens.
+No hay aprobación implícita ni `--yes`. Sin `--source`, instala desde el registro
+npm configurado la versión exacta del CLI que se ejecuta, verificando nombre,
+versión e integridad SHA-512 del tarball. No contacta Jira ni lee tokens.
 
 ```bash
 issuekeeper-jira check --global
 issuekeeper-jira uninstall --global
 ```
 
-Si se ejecutó desde el repositorio, usar `node packages/opencode-jira/dist/cli.js`
-en lugar del nombre del binario. No se usa `sudo`, `npm install -g`, ni postinstall.
-No se añade el binario al PATH del sistema: para un tarball, volver a usar
-`npm exec --legacy-peer-deps --package=/ruta/paquete.tgz -- issuekeeper-jira check --global`
-o el mismo prefijo con `uninstall --global`.
+El lanzador se instala en `~/.local/bin/issuekeeper-jira`. Si esa carpeta no aparece
+en el `PATH` al abrir una sesión nueva de login, añádala al `PATH` o invoque el
+lanzador por su ruta completa. El instalador no modifica archivos de inicio del shell.
+No se usa `sudo`, `npm install -g`, ni postinstall.
 
 ### Archivos administrados
 
@@ -56,6 +53,7 @@ o el mismo prefijo con `uninstall --global`.
 - `instructions/jira.md`, una referencia efectiva en `instructions` y un ejemplo
   **inactivo** `account.example.jsonc`. El ejemplo no se registra como instrucciones.
 - Manifiesto y respaldos privados; sin perfiles ni secretos en el manifiesto.
+- Lanzador `~/.local/bin/issuekeeper-jira`, vinculado a la copia activa.
 - Estado global privado en `runtime/`, fuera de `copies/` y de los proyectos.
 
 Conserva comentarios JSONC, cuentas, opciones ajenas y orden de permisos.
@@ -125,7 +123,7 @@ incompleta. Una exportación ajena o diferente nunca se sobrescribe. La publicac
 de configuración/manifiesto sincroniza el archivo y su directorio en disco local.
 No borrar locks, `runtime/` ni copias para forzar una actualización.
 
-Política de conservación aprobada para fase 2:
+Política de conservación:
 
 - Resultados terminados: 7 días; propuestas nunca enviadas: 24 horas desde su
   caducidad. La limpieza normal se ejecuta al preparar, no al consultar un recibo.
@@ -143,7 +141,7 @@ Política de conservación aprobada para fase 2:
   journal de limpieza recuperable. No borra descargas ni archivos ajenos; material
   alterado o huérfano sin asociación fiable se conserva y cuenta para la cuota.
 
-Cargas protegidas de fase 2:
+Cargas protegidas:
 
 - Lectura de orígenes Linux mediante descriptores y `O_NOFOLLOW`, sólo bajo
   `uploadRoots` dentro de la ubicación. El llamante debe aportar ubicación
@@ -167,45 +165,49 @@ Cargas protegidas de fase 2:
   puede dejar staging sin plan: se conserva y cuenta para cuota, no se adopta ni
   elimina por su nombre. La asociación duradera se realiza mediante `prepare`.
 
-**Estado de entrega:** todos los tipos conectan al motor protegido y al catálogo
-de quince, con pruebas automatizadas de contrato/LAB y entrega independiente del
-checkout. No equivale al cierre de la campaña REAL ni modifica por sí misma la
-instalación activa o sus permisos.
-Cargar el plugin con base vacía sigue sin abrir el almacén ni usar red.
+Cargar el plugin con base vacía no abre el almacén ni usa la red.
 
-### Revisión y procedimiento del operador
+### Confirmación y procedimiento del operador
 
 El núcleo interno ya integra preparación sin mutación, contexto de sesión,
-huella de política, identidad efímera ligada a la credencial, revisión completa,
+huella de política, identidad efímera ligada a la credencial, confirmación en navegador,
 permiso y revalidación antes de cada envío, journal/recibos y comprobación directa.
 Las mutaciones JSON y multipart tienen destinos tipados, intento único y cero
 redirecciones/reintentos, también ante 429/5xx. El multipart sólo lee el descriptor
 de staging verificado, con streaming/hash y cabecera anti-XSRF. No hay canal HTTP
 genérico para el modelo ni herramienta de carga directa.
 
-El cliente web OpenCode 2.3.0 **no muestra la metadata completa del permiso**.
-El spike de servidor abrió SQLite desde su proceso real de plugins (Node
-26.3.0); es una comprobación adicional de carga/esquema, no una matriz completa
-de regresión Node 26. OpenCode aporta sus módulos de host `@opencode/plugin` y
-`effect`: no se fuerzan rutas absolutas a otra copia de esos módulos.
-La vista inicial de revisión es un HTML privado estático, sin scripts,
-enlaces activos ni red, ligado a propuesta/hash. Máximo 256 KiB de revisión:
-excederlo bloquea, nunca trunca. Para propuestas preparadas:
+Cada herramienta `*_prepare` guarda el plan, abre una página local de
+confirmación en `127.0.0.1` y espera. Sólo el botón **Confirmar** autoriza el
+envío y la verificación en esa misma llamada; **Rechazar** no envía nada.
+La vista no usa JavaScript ni recursos externos y está ligada a la huella del
+plan. Si excede 256 KiB, la preparación falla sin guardar una vista truncada.
+
+Se requiere escritorio Linux con navegador gráfico y `xdg-open` en la misma
+máquina que OpenCode. Si no se puede abrir, se devuelve
+`CONFIRMATION_UNAVAILABLE` sin enviar cambios. Con cuentas de escritura,
+configura el permiso de terminal del agente en `ask` o `deny`.
+
+Para investigar una propuesta:
 
 ```bash
-issuekeeper-jira review --global --proposal ID
 issuekeeper-jira status --global --proposal ID
 issuekeeper-jira verify --global --proposal ID
 ```
 
-`review` exige terminal local: el usuario abre la ruta impresa en el navegador y copia
-el hash de la vista que figura al final. No acepta `--yes` ni tuberías. Registra
-acceso/revisión del documento exacto, **no autorización de envío**; la aplicación
-requiere además `jira.write` del recurso exacto
-`alias/issue/KEY/change/tipo/audiencia/hash`. `save` usa sólo ese recurso. La
-revisión se exige también bajo `allow`; éste no se anuncia como decisión humana
-nueva. El HTML temporal propio se retira al terminar; una caída puede dejar un
-huérfano privado que cuenta para cuota.
+`status --global` también funciona **sin** `--proposal`: imprime un resumen JSON
+global del almacén (recuento por estado, inciertos, parciales y fecha del
+pendiente más antiguo) en modo sólo lectura, sin abrir la base para escritura ni
+purgar. No incluye claves de ticket, rutas ni contenido. Con `--proposal` el
+comportamiento no cambia.
+
+`jira.write` se evalúa antes de abrir la página para el recurso exacto
+`alias/issue/KEY/change/tipo/audiencia/hash`. `deny` bloquea; `ask` pregunta
+primero en OpenCode; `allow` (el valor por defecto) abre la página directamente.
+Una vez permitido y revalidado el cambio, la herramienta muestra en el chat
+«Cambio pendiente de revisión en el navegador.» antes de abrir la página. El
+aviso es informativo y no requiere respuesta en el chat.
+Ni `allow`, ni un permiso guardado, ni `--auto` sustituyen el botón.
 
 `status` no transmite. `verify`, también desde terminal local, sólo comprueba por
 lecturas los recibos ya confirmados y puede completar su verificación aunque haya
@@ -215,7 +217,8 @@ conservan bloqueados. La continuidad multifase se detiene si no puede acreditars
 frescura; no se atribuyen automáticamente al propio plan todos los cambios de
 `updated`. Sólo un remanente `pending`, con anteriores confirmados/verificados,
 puede continuar con `jira_change_apply`, dentro del TTL y tras nueva evaluación
-de permiso. Los pasos `unknown`, `sending` recuperados o rechazados no se repiten.
+de permiso y confirmación en el navegador. Los pasos `unknown`, `sending`
+recuperados o rechazados no se repiten.
 Entre archivos Platform se exige historial completo desde la fecha base que
 atribuya únicamente los adjuntos del paso a la identidad aprobada; historial
 insuficiente o una automatización ajena detiene la continuidad. No es CAS Jira.
@@ -241,8 +244,12 @@ JSM sin equivalencia (p. ej. lista que empieza por un número distinto de uno,
 varios bloques por elemento o delimitadores de cierre dentro de código).
 Las menciones JSM se comprueban además como identidades ADF por la API Platform;
 si la credencial no puede aportar esa prueba, se conserva pendiente de verificar.
-En publicación JSM se valida el comentario aprobado y el sufijo de adjuntos
-generado por Jira, guardando su hash en el recibo, no reescribiendo el plan.
+En publicación JSM se valida el comentario aprobado y sus enlaces a adjuntos.
+La vista avisa de que Jira puede insertar el UUID de la carga temporal en el
+nombre del archivo; no se aceptan otros renombrados. El recibo registra los
+nombres verificados y el hash del comentario sin reescribir el plan. Si una
+propuesta anterior no avisaba de ese cambio de nombre, `verify --global` pide
+aceptarlo explícitamente además de comprobar los bytes. No reenvía nada.
 Mover tickets de proyecto no forma parte de la edición de atributos.
 
 El usuario del servidor es responsable de revisar un pendiente antes del
@@ -266,8 +273,6 @@ el mantenimiento y al diagnosticar presión de cuota; no se renueva el TTL.
 
 ### Matriz de representación implementada
 
-Contrato comprobado por regresión y matriz funcional REAL del laboratorio M5;
-las evidencias privadas distinguen verificaciones API y observaciones humanas.
 Las dos columnas JSM cubren también `additionalComment.body` al publicar adjuntos.
 La audiencia nunca cambia para conseguir compatibilidad.
 
@@ -284,10 +289,7 @@ La audiencia nunca cambia para conseguir compatibilidad.
 | HTML, imágenes y elementos sin equivalencia | Rechazo, sin ejecutar recursos | Rechazo, sin degradación silenciosa |
 
 Ante `FORMAT_INVALID`/`FORMAT_NOT_SUPPORTED`, aceptar una alternativa significa
-preparar **otro plan**, con hash y revisión nuevos; nunca convertir al aplicar.
-
-Regresión funcional offline: `npm run test:phase2:functional`; la suite completa
-`npm run test:mock` conserva también las pruebas de lectura, estado e instalador.
+preparar **otro plan**, con hash y confirmación nuevos; nunca convertir al aplicar.
 
 Alternativa manual: integrar [opencode.example.jsonc](./opencode.example.jsonc)
 sin reemplazar la configuración existente y registrar
@@ -302,12 +304,12 @@ El tarball incluye [jira-get](./templates/commands/jira-get.md),
 (por defecto `~/.config/opencode/commands/`), sin sobrescribir personalizaciones.
 No se registran automáticamente ni el instalador se apropia de comandos ajenos.
 
-`/jira-update En trabajo, añade la etiqueta analizado a IK-123` sólo consulta y
-prepara; no invoca apply ni constituye aprobación. Para una carga, indicar
-archivos dentro de `uploadRoots`, audiencia y comentario JSM opcional. Los IDs y
-la fecha salen de consultas, no de ejemplos. Después, revisar en la terminal con
-el comando exacto devuelto y pedir la aplicación en la misma sesión. Ante un
-resultado parcial/incierto, seguir el [procedimiento del operador](#revisión-y-procedimiento-del-operador).
+`/jira-update En trabajo, añade la etiqueta analizado a IK-123` consulta y
+prepara el cambio. La herramienta espera la decisión en el navegador; el texto
+del comando no constituye aprobación. Para una carga, indica archivos dentro de
+`uploadRoots`, audiencia y comentario JSM opcional. Los IDs y la fecha salen de
+consultas, no de ejemplos. Ante un resultado parcial o incierto, sigue el
+[procedimiento del operador](#confirmación-y-procedimiento-del-operador).
 
 ## Cuentas y secretos
 
@@ -319,7 +321,7 @@ pedir permisos remotos; apply sólo acepta un `proposalId` local válido.
 - Alias explícito en cada operación; `defaultAccount` sólo puede ser un alias existente.
 - `restrictedProjects: []` por defecto: bloquea los proyectos enumerados, no permite
   únicamente esos proyectos. Se verifica siempre el proyecto **real**, no el prefijo.
-- `restrictedUpdateFields: []` se valida, pero no restringe lecturas en esta fase.
+- `restrictedUpdateFields: []` se valida, pero no restringe lecturas.
 - Las antiguas opciones `allowedProjects`, `allowedReadFields` y
   `allowedUpdateFields` se rechazan.
 - Una sola fuente: `tokenFile` absoluto, regular, sin symlink final, del usuario y
@@ -358,6 +360,15 @@ propagan nativamente; los errores de aplicación incluyen `warnings`, `fieldErro
 cuando proceda, y `meta`. `TIMEOUT` sólo corresponde al temporizador interno.
 Una línea JSON en stderr correlaciona `requestId`, herramienta, alias, operación,
 último estado HTTP, intentos y duración. No registra cuerpos, cabeceras ni URLs.
+
+### Métricas del proceso
+
+Al liberar el plugin se escribe una línea JSON en stderr con el mismo formato de
+diagnóstico: `{"event":"issuekeeper.metrics","metrics":{...}}`. Sólo contiene
+contadores de baja cardinalidad: peticiones, 429, 5xx, errores, suma/máximo de
+latencia por alias y tipo (`read`/`write`/`binary`), y propuestas preparadas,
+aplicadas, rechazadas, en conflicto o inciertas por alias. Nunca incluye texto
+de tickets, claves, hashes, rutas ni identificadores de petición.
 
 ### JQL y minimización
 
@@ -427,6 +438,9 @@ temporal exclusivo 0600, streaming con tamaño/SHA-256, publicación sin sobresc
 y limpieza sólo del temporal propio. El recibo incluye sitio, vía, nombre remoto,
 MIME, audiencia y ruta relativa del servidor. No abre ni entrega bytes al modelo.
 `downloadDir` y `uploadRoots` deben estar dentro de la ubicación, fuera de secretos.
+Desde la carpeta del proyecto, `issuekeeper-jira init` prepara las rutas predeterminadas
+`.issuekeeper/exports` y `.issuekeeper/downloads` con modo `0700` y añade a `.gitignore`
+las que no estén ya ignoradas. No conecta con Jira ni cambia OpenCode.
 
 Platform pide `redirect=false` y la transferencia acepta cualquier MIME binario.
 JSON rechaza todo 3xx. Una descarga admite un único salto HTTPS al origen exacto
@@ -441,7 +455,7 @@ Predeterminados compartidos en `src/defaults.ts`: 20 s HTTP, 3 intentos, 1 MiB J
 3 concurrentes por alias y un tope compartido de **3 por sitio** (ambos toman
 `maxConcurrentPerAccount`); el backoff libera ambos permisos. Salida 25/100 y
 12000 caracteres; adjuntos 20 MiB, 120 s, `overwrite: false` como único valor.
-Binarios sin reintentos. Las opciones no anulan `readOnly`, revisión íntegra,
+Binarios sin reintentos. Las opciones no anulan `readOnly`, confirmación en navegador,
 restricciones ni permisos nativos. `remoteWrites` por cuenta sólo anuncia
 disponibilidad local configurada: no garantiza permisos Jira.
 
@@ -454,32 +468,24 @@ tabla; omisión avisada de resultados restringidos; projectTypeKey para Platform
 GET JSM servicedesk de bajo coste; tokenFile Windows no soportado; overwrite sólo
 false; comandos sincronizados con 9.3.
 
-## Pruebas y pendientes
+## Desarrollo y pruebas
 
 ```bash
 npm run typecheck
 npm run test:mock
 npm run test:pack
-npm run test:phase2:storage
-npm run test:phase2:files
-npm run test:phase2:engine
-npm run test:phase2:functional
-npm run test:phase2:delivery
-npm run test:phase2:campaign
+npm run test:installer
 npm run test:checkout
 npm run build
 node scripts/versions.mjs
 ```
 
-Informes separados en `reports/mock/` y `reports/live-read/`, excluidos de Git y del
-tarball. CI declara Node 22/24, vigencia del esquema, artefactos y job aislado del
-instalador. La matriz declarada no es evidencia de su ejecución.
+CI comprueba Node 22/24/26, la vigencia del esquema y el instalador aislado.
 `npm test` sólo selecciona unitarias/contrato/instalador offline, incluso si hay
-variables live en el entorno. En checkout sin el documento local excluido de Git,
-sólo las comprobaciones opcionales contra esa especificación se omiten y se
-reportan como tales; defaults, esquemas, plantillas y comandos versionados se
-comprueban siempre. El smoke prepara desde una copia instalada, actualiza a un
-tarball de versión sintética compatible, aplica con journal/permisos
+variables live en el entorno. Se comprueban la especificación versionada,
+los valores por defecto, esquemas, plantillas y comandos. La prueba de paquete
+prepara desde una copia instalada, actualiza a un tarball de versión sintética
+compatible, aplica con journal/permisos
 instrumentados, deduplica y comprueba recibos después de retirar, sin Jira real.
 
 Para integración real, preparar fuera del repositorio opciones e inventario con
@@ -496,12 +502,10 @@ ISSUEKEEPER_LIVE_INVENTORY=/ruta/privada/inventory.json npm run test:live:read
 Permisos instrumentados del SDK, no una demostración de su política en servidor.
 El workflow manual requiere configurar y proteger el entorno `jira-integration`
 y sus secretos; nunca se activa desde pull requests ni forks.
-`test:live` es un alias de sólo lectura por compatibilidad. No selecciona suites
-futuras de escritura. La campaña de escritura de M5 queda exclusivamente local y
-autorizada por separado: no hay selector, credencial de escritura ni subida de
-informes privados de esa campaña en CI. Omitida no significa superada.
+`test:live` es un alias de sólo lectura. La campaña de escritura es exclusivamente
+local, requiere autorización independiente y no se ejecuta en CI.
 
-El controlador local `scripts/phase2-campaign.mjs` recibe un paquete **instalado**,
+El controlador local `scripts/live-write-campaign.mjs` recibe un paquete **instalado**,
 una configuración JSONC con un único plugin Jira y un manifiesto privado versionado
 (`version: 1`, `targets`, `scenarios`, `maxMutations`, `retentionReview`). Cada destino
 declara `account`, `site`, `issueKey` y, para temporales JSM, `serviceDeskId`. Cada
@@ -512,7 +516,7 @@ de la metadata real. Las cargas usan `fixtures` ficticios (`name`, `kind`:
 
 ```bash
 XDG_DATA_HOME=/ruta/privada/campaña-nueva/data \
-node scripts/phase2-campaign.mjs /ruta/paquete-instalado \
+node scripts/live-write-campaign.mjs /ruta/paquete-instalado \
   /ruta/config-qa.jsonc /ruta/manifiesto-qa.json \
   /ruta/privada/campaña-nueva --qa-authorized
 ```
@@ -520,19 +524,16 @@ node scripts/phase2-campaign.mjs /ruta/paquete-instalado \
 El directorio de salida debe ser nuevo y contener el runtime aislado. No cambia la
 configuración original: habilita sólo las cuentas QA seleccionadas en memoria.
 Exige lista cerrada de destinos y presupuesto; comprueba `sending` duradero y
-recurso/hash exactos antes del transporte. Guarda revisiones, planes/recibos y
+recurso/hash exactos antes del transporte. Cada escritura requiere confirmación
+humana en el navegador local; el controlador no simula esa decisión. Guarda planes/recibos y
 ledger privado sin cabeceras ni URLs de medios, y se detiene ante un fallo sin
 repetir el envío. No se debe relanzar una campaña incierta: recuperar mediante
 `status`/`verify`, sin editar estados ni crear propuestas duplicadas.
 
-`scripts/phase2-fixtures.mjs` admite inventario acotado y creación explícita de
-tickets/solicitudes QA con prefijo `IK-M5-QA `, manifiesto privado y el mismo opt-in;
-no administra proyectos, usuarios ni workflows. Ambos controladores son utilidades
-del checkout, no herramientas del modelo ni parte del tarball. Sus permisos SDK son
-**instrumentados**, no decisiones humanas. Un resultado automático satisfactorio
-no cierra G3/G4 ni sustituye contraste web, dos proveedores y permisos nativos.
+El controlador es una utilidad del checkout, no una herramienta del modelo ni
+parte del tarball. Sus permisos SDK son **instrumentados**, no decisiones humanas.
 
-En comentarios restringidos, la revisión conserva el nombre y la referencia
+En comentarios restringidos, la página muestra el nombre y la referencia
 resuelta. Para grupos se fija además su ID estable y se revalida antes del envío;
 no se acepta que otro grupo sustituya al original bajo el mismo nombre. Jira
 recibe sólo `identifier` (o `value` para planes antiguos compatibles), nunca ambos.
@@ -554,27 +555,8 @@ identifica `PARTIAL_UPLOAD` cuando hay remanente conocido y `WRITE_OUTCOME_UNKNO
 cuando falta acreditar un envío o su verificación. Ninguno es reintentable; la
 incertidumbre prevalece aunque otros archivos tengan recibos confirmados.
 
-Controlador local sin Jira: `npm run build` y
-`node scripts/lab.mjs HT-01`…`HT-08`. Variantes: HT-02 código HTTP;
-HT-03 `cancel`; HT-04 `redirect`/`large`; HT-05 `restricted`; HT-06 `redirect`.
-Usa identidades ficticias y transporte inyectado; no equivale a observación real.
-
-Controlador ampliado, también sin red ni credenciales reales:
-`node scripts/lab-closure.mjs HT-01`…`HT-08`. Admite además `BU-04`, `PE-06`
-y `DE-06`…`DE-08`. Registra variantes y comprobaciones observables: espera,
-colas, validación de medios, permisos previos, cancelación tras recibir bytes,
-cambio de ubicación y almacenamiento simulado. Los errores ENOSPC/EIO se inyectan
-solo en descriptores del directorio privado del caso; no se llena el disco.
-Cada ejecución tiene presupuesto de 30 segundos y conserva el aislamiento de
-las evidencias LOCAL/LAB respecto de Jira real.
-
-El cierre requiere el informe privado de campaña, no solo pruebas automatizadas:
-dos proyectos/modelos, políticas reales, ambas identidades JSM, scopes, hashes,
-rotación real de token y todas las variantes obligatorias. El laboratorio sintético
-no sustituye esas evidencias ni demuestra resistencia exhaustiva a procesos
-hostiles del mismo UID. No hay barrido general de temporales huérfanos ni cuota
-para descargas (ADJ-04), ni división completa de cloud.ts (ARQ-05); las cuotas de
-base/staging de escritura sí se aplican según la política anterior.
+No hay barrido general de temporales huérfanos ni cuota para descargas; las cuotas
+de base de datos y staging de escritura sí se aplican según la política anterior.
 El instalador no verifica todos los archivos transitivos contra un inventario de
 integridad; conflictos complejos de migración requieren revisión manual.
 
@@ -582,4 +564,4 @@ Excluir `.issuekeeper/` de Git y del contexto en otros proyectos. Los permisos
 0700 no aíslan procesos maliciosos del mismo UID: se requiere separación del host.
 Dependencias fijadas: SDK 2.2.5, Zod 4.6.7, jsonc-parser 3.3.1. npm audit mantiene
 21 avisos moderados transitivos; no se fuerzan actualizaciones incompatibles.
-Uso interno, sin publicación ni licencia de distribución elegida.
+Licencia propietaria de uso interno; ver [LICENSE](./LICENSE).

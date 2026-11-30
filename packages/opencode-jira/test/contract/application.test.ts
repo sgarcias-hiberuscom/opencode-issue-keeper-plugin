@@ -2,9 +2,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ChangeApplication, type ChangeContext, type ChangePorts, type ChangeValidation } from "../../src/state/application.js";
+import { ChangeApplication, permissionWait, type ChangeContext, type ChangePorts, type ChangeValidation } from "../../src/state/application.js";
 import { ChangeStore, type StoreOptions } from "../../src/state/store.js";
-import { changeReview } from "../../src/core/review.js";
+import { changeConfirmation, type ChangeConfirmation } from "../../src/core/confirmation.js";
 import { ChangeRuntime } from "../../src/state/runtime.js";
 import { instant, planFixture } from "../state-fixtures.js";
 import type { ChangePlan } from "../../src/core/proposals.js";
@@ -22,9 +22,9 @@ async function fixture(plan: ChangePlan = planFixture(), options: StoreOptions =
   const context: ChangeContext = { sessionID: plan.sessionID, signal: abort.signal, resolve: async () => ({ sessionID: context.sessionID, locationID }) };
   const validation: ChangeValidation<string> = { account: plan.account, site: plan.site, credentialIdentity: plan.credentialIdentity, issueId: plan.issueId, issueKey: plan.issueKey, projectKey: plan.projectKey, policyFingerprint: plan.policyFingerprint, updated: plan.expectedUpdated, binding: "ephemeral" };
   let sends = 0;
-  const ports: ChangePorts<string> = {
+  const ports: ChangePorts<string> & { authorize: (view: ChangeConfirmation) => Promise<void> } = {
     validate: vi.fn(async () => ({ ...validation })),
-    present: vi.fn(async (review) => ({ payloadHash: review.payloadHash, reviewHash: review.reviewHash, complete: true })),
+    confirm: (view, scope, _expiresAt, validate) => permissionWait(ports.authorize(view), scope.signal, validate),
     authorize: vi.fn(async () => {}),
     send: vi.fn<ChangePorts<string>["send"]>(async (_plan, _step, _binding, _context, beforeSend) => {
       await beforeSend(); sends++;
@@ -39,12 +39,16 @@ async function fixture(plan: ChangePlan = planFixture(), options: StoreOptions =
 describe("[APL/REV/REC][PR-02–PR-11][RC-01–RC-09] protected offline application", () => {
   it("orders complete review, permission, durable sending, receipt and verification", async () => {
     const f = await fixture(); const order: string[] = [];
-    f.ports.present = async (review) => { order.push("review"); expect(review.text).toContain(f.plan.expectedUpdated); expect(review.text).toContain("FIN DE REVISIÓN"); return { ...review, complete: true }; };
-    f.ports.authorize = async (review) => { order.push("permission"); expect(review.resource).toContain(review.payloadHash); };
+    f.ports.authorize = async (view) => {
+      order.push("confirmation");
+      expect(view.text).toContain(f.plan.expectedUpdated);
+      expect(view.text).toContain(`Huella del cambio: ${view.payloadHash}`);
+      expect(view.resource).toContain(view.payloadHash);
+    };
     f.ports.send = async (_plan, _step, _binding, _context, beforeSend) => { order.push("before-send"); await beforeSend(); order.push("send"); return { outcome: "confirmed", receipt: { remoteIds: ["1"], temporaryAttachmentIds: [], confirmedAt: instant } }; };
     f.ports.verify = async () => { order.push("verify"); return true; };
     const result = await f.app.apply(f.plan.id, f.context);
-    expect(result.execution.state).toBe("applied"); expect(order).toEqual(["review", "permission", "before-send", "send", "verify"]);
+    expect(result.execution.state).toBe("applied"); expect(order).toEqual(["confirmation", "before-send", "send", "verify"]);
     expect(result.receipts["step-1"]!.verifiedAt).toBe(instant);
   });
   it("returns the durable receipt after TTL without another permission or send", async () => {
@@ -54,17 +58,13 @@ describe("[APL/REV/REC][PR-02–PR-11][RC-01–RC-09] protected offline applicat
   it.each(["session", "location"])("blocks a different %s even for confirmed receipt access", async (kind) => {
     const f = await fixture(); await f.app.apply(f.plan.id, f.context);
     if (kind === "session") f.context.sessionID = "different"; else f.move();
-    await expect(f.app.apply(f.plan.id, f.context)).rejects.toMatchObject({ code: "FILE_ACCESS_DENIED" }); expect(f.sent()).toBe(1);
+    await expect(f.app.apply(f.plan.id, f.context)).rejects.toMatchObject({ code: "PROPOSAL_INVALID" }); expect(f.sent()).toBe(1);
   });
   it.each(["account", "site", "credentialIdentity", "issueId", "issueKey", "projectKey", "policyFingerprint", "updated"] as const)("revalidates %s after waiting for permission", async (field) => {
-    const f = await fixture(); const hash = changeReview(f.plan).payloadHash;
+    const f = await fixture(); const hash = changeConfirmation(f.plan).payloadHash;
     f.ports.authorize = async () => { f.validation[field] = field === "updated" ? "2026-11-17T10:00:01Z" : "different"; };
     await expect(f.app.apply(f.plan.id, f.context)).rejects.toMatchObject({ code: "CONFLICT" });
     expect(f.sent()).toBe(0); expect(f.get().payloadHash).toBe(hash); expect(f.get().execution.state).toBe("failed");
-  });
-  it.each(["truncated", "different-plan", "different-view"])("blocks %s review even if authorization would allow", async (kind) => {
-    const f = await fixture(); f.ports.present = async (review) => ({ payloadHash: kind === "different-plan" ? "x" : review.payloadHash, reviewHash: kind === "different-view" ? "x" : review.reviewHash, complete: kind !== "truncated" });
-    await expect(f.app.apply(f.plan.id, f.context)).rejects.toMatchObject({ code: "FORBIDDEN" }); expect(f.sent()).toBe(0); expect(f.ports.authorize).not.toHaveBeenCalled();
   });
   it("propagates native rejection without another operation", async () => {
     const f = await fixture(); const original = new Error("native refusal"); f.ports.authorize = async () => { throw original; };
@@ -138,13 +138,13 @@ describe("[APL/REV/REC][PR-02–PR-11][RC-01–RC-09] protected offline applicat
     expect(f.get().execution.state).toBe("failed"); decide(); await Promise.resolve(); expect(f.sent()).toBe(0);
   });
   it.each(["location", "expiry", "session-unavailable"])("releases an unresolved approval after %s changes and ignores a late grant", async (cause) => {
-    const f = await fixture(); const hash = changeReview(f.plan).payloadHash;
+    const f = await fixture(); const hash = changeConfirmation(f.plan).payloadHash;
     let decide!: () => void; let started!: () => void;
     const ready = new Promise<void>((resolve) => { started = resolve; });
     f.ports.authorize = async () => { started(); await new Promise<void>((resolve) => { decide = resolve; }); };
     const task = f.app.apply(f.plan.id, f.context);
     const original = new Error("server session unavailable");
-    const rejected = cause === "session-unavailable" ? expect(task).rejects.toBe(original) : expect(task).rejects.toMatchObject(cause === "location" ? { code: "FILE_ACCESS_DENIED" } : { reason: "EXPIRED" });
+    const rejected = cause === "session-unavailable" ? expect(task).rejects.toBe(original) : expect(task).rejects.toMatchObject(cause === "location" ? { code: "PROPOSAL_INVALID" } : { reason: "EXPIRED" });
     await ready;
     if (cause === "location") f.move();
     if (cause === "expiry") f.clock(f.plan.expiresAt);
@@ -163,7 +163,7 @@ describe("[APL/REV/REC][PR-02–PR-11][RC-01–RC-09] protected offline applicat
   it("keeps temporary server IDs in durable progress, not in the approved multifase plan", async () => {
     const file = { stagedRef: "pinned", publishedName: "file.txt", size: 1, sha256: createHash("sha256").update("A").digest("hex") };
     const f = await fixture(planFixture({ kind: "upload", audience: "internal", files: [file], steps: [{ id: "temporary", kind: "temporary-upload", fileRefs: [file.stagedRef] }, { id: "publish", kind: "publish-attachments", fileRefs: [file.stagedRef] }] }));
-    const hash = changeReview(f.plan).payloadHash; let sends = 0;
+    const hash = changeConfirmation(f.plan).payloadHash; let sends = 0;
     f.ports.send = async (_plan, step, _binding, _context, beforeSend, progress) => {
       await beforeSend(); sends++;
       if (step.id === "publish") expect(progress.receipts.temporary!.temporaryAttachmentIds).toEqual(["server-temp"]);

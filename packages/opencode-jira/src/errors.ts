@@ -5,7 +5,8 @@ export type ErrorCode =
   | "INVALID_RESPONSE" | "CAPABILITY_NOT_SUPPORTED" | "FILE_ACCESS_DENIED"
   | "ATTACHMENT_TOO_LARGE" | "TRANSFER_INCOMPLETE" | "PARTIAL_UPLOAD" | "CURSOR_INVALID" | "FORMAT_INVALID" | "FORMAT_NOT_SUPPORTED"
   | "MENTION_UNRESOLVED" | "MENTION_AMBIGUOUS" | "MENTION_NOT_ALLOWED" | "MENTION_NOT_SUPPORTED"
-  | "WRITE_OUTCOME_UNKNOWN" | "PROPOSAL_EXPIRED" | "PROPOSAL_INVALID" | "FILE_CHANGED";
+  | "WRITE_OUTCOME_UNKNOWN" | "PROPOSAL_EXPIRED" | "PROPOSAL_INVALID" | "FILE_CHANGED"
+  | "CONFIRMATION_REJECTED" | "CONFIRMATION_UNAVAILABLE";
 
 export class IssueKeeperError extends Error {
   constructor(
@@ -17,6 +18,12 @@ export class IssueKeeperError extends Error {
   ) {
     super(message);
     this.name = "IssueKeeperError";
+  }
+}
+
+export class TicketChangedError extends IssueKeeperError {
+  constructor(readonly priorChangesPossible = false) {
+    super("CONFLICT", "Cambió el ticket desde que se preparó la propuesta; no se enviará otro paso.");
   }
 }
 

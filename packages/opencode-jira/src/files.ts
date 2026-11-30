@@ -12,7 +12,7 @@ export function planDownload(directory: string, filename: string, attachmentId: 
   return { directory, filename: destinationName ?? `${attachmentId}-${clean || "attachment"}`, temporaryName: `.transfer-${randomUUID()}.part` };
 }
 
-async function secureDirectory(directory: string, location: string): Promise<FileHandle> {
+export async function secureDirectory(directory: string, location: string, makePrivate = false): Promise<FileHandle> {
   if (process.platform !== "linux") throw new IssueKeeperError("CAPABILITY_NOT_SUPPORTED", "La descarga segura requiere Linux con /proc/self/fd en esta versión.");
   if (!within(location, directory) || directory === resolve(location)) throw new IssueKeeperError("FILE_ACCESS_DENIED", "Destino fuera de la raíz autorizada.");
   let handle = await open(parsePath(directory).root, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
@@ -31,7 +31,10 @@ async function secureDirectory(directory: string, location: string): Promise<Fil
       if (stat.uid !== 0 && stat.uid !== process.getuid?.()) throw new Error("untrusted ancestor owner");
       if (current === location && (stat.uid !== process.getuid?.() || (stat.mode & 0o022) !== 0)) throw new Error("writable location");
       if (within(location, current) && current !== location) {
-        if (stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0) throw new Error("unsafe directory");
+        if (stat.uid !== process.getuid?.()) throw new Error("unsafe directory owner");
+        if (makePrivate) {
+          if ((stat.mode & 0o7777) !== 0o700) await handle.chmod(0o700);
+        } else if ((stat.mode & 0o077) !== 0) throw new Error("unsafe directory mode");
       }
     }
     if (await realpath(`/proc/self/fd/${handle.fd}`) !== directory) throw new Error("directory moved");

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { check, install, uninstall, type InstallerIO } from "../../src/installer/index.js";
 import { installerPaths, type InstallerPaths } from "../../src/installer/paths.js";
 import { atomicWrite, hash } from "../../src/installer/files.js";
@@ -13,10 +13,10 @@ import { withChangeStore } from "../../src/state/coordinator.js";
 import { statePaths } from "../../src/state/paths.js";
 import { planFixture, instant } from "../state-fixtures.js";
 import Database from "better-sqlite3";
-import { fork } from "node:child_process";
+import { fork, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
-import { m3Fixture } from "../m3-fixtures.js";
+import { changeFixture } from "../change-fixtures.js";
 
 let home: string;
 let paths: InstallerPaths;
@@ -34,7 +34,7 @@ beforeEach(async () => {
   await writeFile(join(installed, "dist/index.js"), "export default {};");
   await writeFile(join(installed, "dist/cli.js"), "#!/usr/bin/env node\n");
   await writeFile(join(installed, "dist/uploads.js"), "export {};");
-  for (const name of ["core/proposals", "core/review", "core/markdown", "core/comment", "core/adf-document", "core/metadata", "core/change-policy", "state/store", "state/coordinator", "state/files", "state/paths", "state/errors", "state/application", "state/runtime", "state/staging", "state/multipart", "state/review", "state/operator", "jira/changes", "jira/mutations", "jira/audience", "jira/preparation", "jira/attachment-links", "tools/changes", "tools/shared", "tools/change-schemas", "tools/change-permissions"]) {
+  for (const name of ["core/proposals", "core/confirmation", "confirmation/page", "confirmation/server", "core/markdown", "core/comment", "core/adf-document", "core/metadata", "core/change-policy", "state/store", "state/coordinator", "state/files", "state/paths", "state/errors", "state/application", "state/runtime", "state/staging", "state/multipart", "state/operator", "jira/changes", "jira/mutations", "jira/audience", "jira/preparation", "jira/attachment-links", "tools/changes", "tools/shared", "tools/change-schemas", "tools/change-permissions"]) {
     await mkdir(join(installed, "dist", name.split("/")[0]!), { recursive: true });
     await writeFile(join(installed, "dist", `${name}.js`), "export {};");
   }
@@ -83,6 +83,46 @@ async function snapshots() {
 }
 
 describe("[6.9][E00][IN-02] isolated global installer", () => {
+  it("[8.1][8.5][10.6] installs, executes, updates and removes the managed launcher", async () => {
+    await runInstall();
+    const first = (await prepare("local", paths.data)).installed;
+    expect(await readFile(paths.launcher, "utf8")).toBe(`#!/bin/sh\nexec node "${first}/dist/cli.js" "$@"\n`);
+    expect((await stat(paths.launcher)).mode & 0o777).toBe(0o755);
+    await writeFile(join(first, "dist/cli.js"), "#!/usr/bin/env node\nprocess.exit(process.argv.slice(2).join(' ') === 'check --global' ? 0 : 1);\n");
+    expect(spawnSync(paths.launcher, ["check", "--global"], { cwd: "/tmp" }).status).toBe(0);
+    const next = await candidate();
+    await expect(install("local", io, { paths, prepare, afterStep: async (step) => {
+      if (step === "instructions") throw new Error("interrupted");
+    } })).rejects.toThrow("interrupted");
+    await runInstall();
+    expect(await readFile(paths.launcher, "utf8")).toContain(next.installed);
+    await rm(paths.launcher);
+    expect(await check(io, paths)).toBe(1);
+    await runInstall();
+    await uninstall(io, paths);
+    await expect(stat(paths.launcher)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("[8.1][8.5] refuses a foreign launcher and preserves a modified managed launcher", async () => {
+    await mkdir(dirname(paths.launcher), { recursive: true, mode: 0o755 });
+    await writeFile(paths.launcher, "foreign");
+    await expect(runInstall()).rejects.toThrow("Existe otro issuekeeper-jira");
+    expect(io.accept).not.toHaveBeenCalled();
+    expect(await readFile(paths.launcher, "utf8")).toBe("foreign");
+    await rm(paths.launcher);
+    await runInstall();
+    await writeFile(paths.launcher, "modified");
+    await expect(runInstall()).rejects.toThrow("Existe otro issuekeeper-jira");
+    await uninstall(io, paths);
+    expect(await readFile(paths.launcher, "utf8")).toBe("modified");
+    expect(io.print).toHaveBeenCalledWith("Lanzador modificado; se conserva.");
+  });
+
+  it("[8.1] refuses a package path that cannot be quoted safely in a launcher", async () => {
+    prepare.mockResolvedValue({ installed: join(paths.data, 'unsafe"path'), version: "1.0.0" });
+    await expect(runInstall()).rejects.toThrow("Ruta de instalación no apta para el lanzador");
+    expect(io.accept).not.toHaveBeenCalled();
+  });
   it("installs the exact empty base, keeps a private manifest and is idempotent", async () => {
     await runInstall();
     const text = await readFile(configPath(), "utf8");
@@ -111,6 +151,14 @@ describe("[6.9][E00][IN-02] isolated global installer", () => {
     expect((parseDocument(text).permissions as any[]).filter((r) => r.action === "jira.read")).toEqual([rules[0]]);
     const backups = await readdir(join(paths.data, "backups"));
     expect((await stat(join(paths.data, "backups", backups[0]!))).mode & 0o077).toBe(0);
+  });
+  it.each(["ask", "deny"])("[6.9] keeps an existing jira.write %s rule on update", async (effect) => {
+    const rule = { action: "jira.write", resource: "*", effect };
+    await writeConfig(JSON.stringify({ permissions: [rule] }));
+    await runInstall();
+    await runInstall();
+    const { permissions } = parseDocument(await readFile(configPath(), "utf8"));
+    expect((permissions as { action: string }[]).filter((entry) => entry.action === "jira.write")).toEqual([rule]);
   });
   it.each(['{"plugins": [}', '{"model": 1, "model": 2}', '{"x":{"y":1,"y":2}}'])("refuses malformed or duplicate JSONC before preparation", async (text) => {
     await writeConfig(text);
@@ -249,7 +297,7 @@ describe("[6.9][E00][IN-02] isolated global installer", () => {
 
 describe("[6.9][E00][IN-01] CLI arguments and filesystem primitives", () => {
   it.each([[], ["install"], ["check"], ["check", "--global", "--unknown"],
-    ["install", "--global"], ["install", "--global", "--source"], ["install", "--global", "--source", "--global"],
+    ["install", "--global", "--source"], ["install", "--global", "--source", "--global"],
     ["install", "--global", "--global", "--source", "local"], ["uninstall", "--global", "--source", "local"],
   ].map((args) => [args]))("rejects invalid argv without effects (%#)", (args) => { expect(() => parseArguments(args)).toThrow(); });
   it("rejects concurrent replacement without modifying the destination", async () => {
@@ -397,7 +445,8 @@ describe("[INS-01–INS-03][D-13][RC-10] shared maintenance ownership", () => {
     const template = `${await readFile(join(next.installed, "templates/jira.md"), "utf8")}\nVersioned synthetic instructions.\n`;
     await writeFile(join(next.installed, "templates/jira.md"), template);
     const child = fork(fileURLToPath(new URL("../fixtures/installer-worker.mjs", import.meta.url)), [home, checkpoint, next.installed, next.version, action], {
-      execArgv: ["--experimental-transform-types", "--experimental-loader", fileURLToPath(new URL("../fixtures/state-loader.mjs", import.meta.url))],
+      // Runtimes before 26 accept the transform flag for TypeScript workers; 26 removed it and the loader transforms instead.
+      execArgv: [...(Number(process.versions.node.split(".")[0]!) < 26 ? ["--experimental-transform-types"] : []), "--experimental-loader", fileURLToPath(new URL("../fixtures/state-loader.mjs", import.meta.url))],
       env: {}, stdio: ["ignore", "ignore", "pipe", "ipc"],
     });
     try {
@@ -422,7 +471,7 @@ describe("[INS-01–INS-03][D-13][RC-10] shared maintenance ownership", () => {
   }, 20000);
   it.each(["approval", "sending", "cleanup"])("blocks replacement and removal during the integrated engine's %s window", async (window) => {
     await runInstall(); vi.stubEnv("IK_TEST_WORK", "synthetic-token");
-    const f = await m3Fixture(false, paths.data);
+    const f = await changeFixture(false, paths.data);
     let release!: () => void; const wait = new Promise<void>((resolve) => { release = resolve; });
     let entered!: () => void; const ready = new Promise<void>((resolve) => { entered = resolve; });
     let task: Promise<unknown> | undefined;
